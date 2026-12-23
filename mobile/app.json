@@ -1,0 +1,22 @@
+{
+  "expo": {
+    "name": "Getaway Crew",
+    "slug": "getaway-crew",
+    "scheme": "getawaycrew",
+    "version": "1.0.0",
+    "orientation": "default",
+    "userInterfaceStyle": "automatic",
+    "icon": "./assets/icon.png",
+    "backgroundColor": "#101426",
+    "ios": { "bundleIdentifier": "org.ajdapp.getawaycrew", "supportsTablet": true },
+    "android": {
+      "package": "org.ajdapp.getawaycrew.mobile",
+      "adaptiveIcon": { "foregroundImage": "./assets/adaptive-icon.png", "backgroundColor": "#101426" }
+    },
+    "plugins": [
+      "expo-router",
+      ["expo-splash-screen", { "image": "./assets/adaptive-icon.png", "backgroundColor": "#101426", "imageWidth": 220 }]
+    ],
+    "experiments": { "typedRoutes": true }
+  }
+}
