@@ -7,7 +7,7 @@ else {
  const sb=createClient(cfg.url,cfg.publishableKey);
  let recoveryMode=false;
  sb.auth.onAuthStateChange((event)=>{if(event==='PASSWORD_RECOVERY'){recoveryMode=true;$('resetPanel').hidden=false;$('login').hidden=true;$('dashboard').hidden=true;status('Choose a new password.')}});
- $('savePassword').onclick=async()=>{const password=$('newPassword').value;if(password.length<12||password!==$('confirmPassword').value){status('Passwords must match and contain at least 12 characters.');return}const {error}=await sb.auth.updateUser({password});if(error){status(error.message);return}recoveryMode=false;$('resetPanel').hidden=true;history.replaceState({},'',location.pathname);status('Password updated.');await refresh()};
+ $('savePassword').onclick=async()=>{const password=$('newPassword').value;if(password.length<12||password!==$('confirmPassword').value){status('Passwords must match and contain at least 12 characters.');return}const {error}=await sb.auth.updateUser({password});if(error){status(error.message);return}recoveryMode=false;$('resetPanel').hidden=true;history.replaceState({},'',location.pathname);status('Password updated.');await refresh();if($('dashboard').hidden)location.replace('../')};
  async function refresh(){if(recoveryMode)return;const {data:{user},error}=await sb.auth.getUser();if(error||!user){$('login').hidden=false;$('dashboard').hidden=true;status('Sign in to continue.');return}
  const {data, error:roleError}=await sb.from('getaway_admin_roles').select('role').eq('user_id',user.id).maybeSingle();
  $('login').hidden=true;$('dashboard').hidden=data?.role!=='primary_admin';
