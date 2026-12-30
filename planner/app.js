@@ -160,7 +160,7 @@ item({id}){
   const t=T(),it=t.items.find(i=>i.id===id);if(!it)return'';
   const own=boss(),ids=sharers(t,it).filter(p=>isIn(t,p)),act=it.kind==='activity';
   const onThis=`<div class="onThis"><span class="grow"><b>${ids.length?esc(ids.map(nameOf).join(', ')):'Nobody yet'}</b><small>${it.kind==='cruise'?'Sailing':act?'Going':'On this booking'}</small></span>${me()?`<label class="row tight"><span>Count me in</span>${toggle(t,it)}</label>`:''}</div>`;
-  return head(it.name)+(it.img?`<div class="shot tall">${photo(it.img)}</div>`:pic('item|'+it.id,it,it.name,'lead'))+(it.desc?`<p class="desc">${esc(it.desc)}</p>`:'')+(act?onThis:'')+`<dl class="spec">${[...(act?[['Price',itemTotal(it)!=null&&priceLabel(it)],['Child price',it.kid&&money(it.kid)],['How long',it.sub],['Activity level',it.level]]:[['Type',KIND[it.kind][1]]]),['Booked with',it.provider],['Dates',it.start&&(it.start===it.end?wd(it.start):range(it.start,it.end))],[it.kind==='cruise'?'Sails at':it.kind==='flight'?'Leaves at':'Time',it.startTime],['Return leaves at',it.endTime],['Flight number',it.flightNo],[it.kind==='flight'?'Route':'Where',it.kind==='flight'?it.from+' to '+it.to:it.place||it.from],['Final payment',it.finalDue&&wd(it.finalDue)]].filter(x=>x[1]).map(([a,b])=>`<div><dt>${a}</dt><dd>${esc(b)}</dd></div>`).join('')}</dl>
+  return head(it.name)+(it.img?`<div class="shot tall">${photo(it.img)}</div>`:pic('item|'+it.id,it,it.name,'lead'))+(it.desc?`<p class="desc ${it.desc.length>320?'cut':''}">${esc(it.desc)}</p>${it.desc.length>320?'<button type="button" class="textBtn more" data-a="more" aria-expanded="false">Read the full description</button>':''}`:'')+(act?onThis:'')+`<dl class="spec">${[...(act?[['Price',itemTotal(it)!=null&&priceLabel(it)],['Child price',it.kid&&money(it.kid)],['How long',it.sub],['Activity level',it.level]]:[['Type',KIND[it.kind][1]]]),['Booked with',it.provider],['Dates',it.start&&(it.start===it.end?wd(it.start):range(it.start,it.end))],[it.kind==='cruise'?'Sails at':it.kind==='flight'?'Leaves at':'Time',it.startTime],['Return leaves at',it.endTime],['Flight number',it.flightNo],[it.kind==='flight'?'Route':'Where',it.kind==='flight'?it.from+' to '+it.to:it.place||it.from],['Final payment',it.finalDue&&wd(it.finalDue)]].filter(x=>x[1]).map(([a,b])=>`<div><dt>${a}</dt><dd>${esc(b)}</dd></div>`).join('')}</dl>
   <div class="foot2 left">${own?btn('edit',it.id,'Edit details','soft','pencil'):''}${own?btn('moreLinks',it.id,'Add a link','soft','link'):''}</div>${linksOf(it).length?`<ul class="linkList">${linksOf(it).map(u=>`<li><a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${ic('external-link')}<span class="grow">${esc(shortLink(u))}</span></a></li>`).join('')}</ul>`:''}${own?readNote(it):''}
   ${it.kind==='cruise'?`<h3>Your stateroom</h3>${roomPicker(t,it)}`:''}
   ${act?'':onThis}
@@ -205,7 +205,7 @@ const linksOf=it=>(Array.isArray(it.links)?it.links.map(l=>l?.url):[it.url]).fil
 const shortLink=u=>{try{const x=new URL(u),p=x.pathname.split('/').filter(y=>/[a-z]{3,}[-_][a-z]/i.test(y)).at(-1)||'';return x.hostname.replace(/^www\./,'')+(p?', '+words(p).replace(/^(.{36}\S*).*/,'$1'):'')}catch{return u}};
 // Full pages that were read, by link. They come from the database and are never changed here.
 let R={};
-const READ=window.readPage,RK=KEY+'-pages6',pulling=new Map();
+const READ=window.readPage,RK=KEY+'-pages7',pulling=new Map();
 if(READ)try{for(const r of JSON.parse(localStorage.getItem(RK))||[])R[readKey(r.url)]=r}catch{}
 const rich=r=>r.days.length||r.rooms.length||r.exc.length||r.more?.length;
 const fresh_=(it,r)=>r&&!r.refused&&!(it.read||[]).includes(readKey(r.url))&&(rich(r)||(r.place&&!it.place)||(r.price&&!it.price));
@@ -217,7 +217,7 @@ const forTwo=(u,n)=>/(^|\.)carnival\.com\//i.test(u.replace(/^https?:\/\//,''))?
 async function pull(url){
   const k=readKey(url);if(!READ||R[k]||pulling.get(k)==='busy')return;pulling.set(k,'busy');show();
   try{const two=forTwo(url,2),one=forTwo(url,1),[p,p1]=await Promise.all([READ(two),one===url&&two===url?null:READ(one).catch(()=>null)]),r=R[k]=fromPlan(p,url,new Date().toISOString(),p1);pulling.delete(k);
-    try{localStorage.setItem(RK,JSON.stringify(Object.values(R).filter(x=>!x.refused).slice(-12)))}catch{}
+    try{localStorage.setItem(RK,JSON.stringify(Object.values(R).filter(x=>!x.refused).slice(-5)))}catch{}
     if(picSync())save();const l=F?.links?.find(x=>x.url===url);if(l&&!r.refused){keep();fromPage(l,r)}else if(!sheet&&T()?.items.some(i=>unread(i)))toast('The page has been read. Open the booking to review it.')}
   catch(e){pulling.set(k,String(e?.message||'The page could not be read.'))}
   show()}
@@ -380,6 +380,7 @@ const A={
     v.innerHTML=`<header><h2 id="picsTitle">${esc(name)}</h2><button class="round" data-a="lookEnd" aria-label="Close pictures">${ic('x')}</button></header><div class="reel" tabindex="0" aria-label="Pictures">${a.map((u,i)=>`<figure>${far(u,name+', '+(isPlan(u)?'floor plan':'picture '+(i+1)))}<figcaption>${isPlan(u)?'Floor plan, ':''}${i+1} of ${a.length}</figcaption></figure>`).join('')}</div>${a.length>1?`<footer><button class="round back" data-a="reel" data-v="-1" aria-label="Previous picture">${ic('chevron-right')}</button><button class="round" data-a="reel" data-v="1" aria-label="Next picture">${ic('chevron-right')}</button></footer>`:''}`;
     v.showModal()},
   peek(v,b){const p=b.closest('li').querySelector('p');p.hidden=!p.hidden;b.setAttribute('aria-expanded',!p.hidden)},
+  more(v,b){const on=b.previousElementSibling.classList.toggle('cut');b.setAttribute('aria-expanded',!on);b.textContent=on?'Read the full description':'Show less'},
   tickAll(v,b){const a=[...b.closest('details').querySelectorAll('input:not(:disabled)')],on=a.some(x=>!x.checked);a.forEach(x=>x.checked=on);b.textContent=on?'Clear all':'Tick all '+a.length},
   lookEnd(){$('#pics').close()},
   reel(n){const e=$('#pics .reel');e.scrollBy({left:n*e.clientWidth,behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'})},
