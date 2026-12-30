@@ -53,6 +53,9 @@ function mergeLink(d,from,add,site,first){
   for(const f of FIELDS){const v=add[f];if(!v)continue;if(!d[f]){d[f]=v;from[f]=site}else if(!same(f,d[f],v))clash.push({f,mine:d[f],by:from[f]||first,theirs:v,site})}
   for(const f of['provider','sub'])if(!d[f]&&add[f])d[f]=add[f];
   return clash}
+// Pictures worth showing: no badges, menu art or second sizes of the same photo.
+const goodPics=(a,n)=>{const seen=new Set();return(a||[]).filter(u=>{if(typeof u!=='string'||!/^https:\/\//.test(u)||/emoji|logo|favicon|[-_]nav[-_]|banner-|badge|enrollment|facebook|instagram|png-alpha|ship-meetups|_250x147|\.svg/i.test(u))return false;const k=u.split('?')[0];return!seen.has(k)&&seen.add(k)}).slice(0,n)};
+const isPlan=u=>/[-_]fl\.\w+$|schematic|floor-?plan/i.test(u.split('?')[0]);
 // The importer's plan, cut down to what the review screen shows. The live site will use this same function.
 const clock12=s=>{const m=/^(\d{1,2}):(\d{2})/.exec(s||'');return m?(m[1]%12||12)+':'+m[2]+(m[1]>=12?' PM':' AM'):''};
 const portName=s=>String(s||'').replace(/[®™]/g,'').replace(/^RelaxAway,?\s*/i,'').trim();
@@ -61,12 +64,12 @@ function fromPlan(p,url,at){
   // One plain offer per type fills the four standard rooms. Every other named room is offered separately.
   const all=p.kind==='cruise'?p.rooms||[]:[],plain=r=>ID[r.category]&&(r.assigned===true||/^\w+ stateroom$/i.test(r.name||'')),base=all.filter((r,i)=>plain(r)&&all.findIndex(x=>plain(x)&&x.category===r.category)===i);
   const priced=all.some(r=>r.price),taxed=all.filter(r=>r.price).map(r=>r.price.taxes_included),range=x=>x?.min?(x.max&&x.max!==x.min?x.min+' to '+x.max:x.min)+' sq ft':'';
-  return{url,at,refused:!!p.blocked,kind:p.kind,provider:p.provider||'',name:p.cruise?.ship||p.name||'',place:p.place||'',from:portName(p.cruise?.departure_port).replace(/,\s*[A-Z]{2}$/,''),price:p.kind!=='cruise'&&p.price?.currency==='USD'?{amount:p.price.amount_cents,basis:p.price.basis||(p.kind==='activity'||p.kind==='flight'?'per_person':'total')}:null,start:p.start_date||'',end:p.end_date||'',startTime:clock12(p.start_time),
-    rooms:base.filter(r=>r.price||r.sold_out).map(r=>({id:ID[r.category],price:each(r.price),soldOut:!!r.sold_out})),
-    more:all.filter(r=>!base.includes(r)&&r.name&&r.sold_out!==true&&(!priced||r.price)).map(r=>({id:('n_'+r.name.toLowerCase().replace(/[^a-z0-9]+/g,'_')).slice(0,40),name:r.name+(base.some(b=>b.assigned&&b.category===r.category)&&/^(interior|ocean ?view|balcony|suite)$/i.test(r.name)?', you choose the cabin':''),type:r.category==='Oceanview'?'Ocean view':r.category||'Other rooms',price:each(r.price),about:[range(r.size_sqft),+r.capacity&&'sleeps '+ +r.capacity].filter(Boolean).join(', ').replace(/^s/,'S')})).filter((r,i,a)=>a.findIndex(x=>x.id===r.id)===i),
+  return{url,at,refused:!!p.blocked,kind:p.kind,provider:p.provider||'',name:p.cruise?.ship||p.name||'',place:p.place||'',from:portName(p.cruise?.departure_port).replace(/,\s*[A-Z]{2}$/,''),price:p.kind!=='cruise'&&p.price?.currency==='USD'?{amount:p.price.amount_cents,basis:p.price.basis||(p.kind==='activity'||p.kind==='flight'?'per_person':'total')}:null,start:p.start_date||'',end:p.end_date||'',startTime:clock12(p.start_time),pics:goodPics(p.kind==='cruise'?[...(p.images||[]).filter(u=>/\/Ships\//.test(u)),...(p.images||[])]:p.images,8),
+    rooms:base.filter(r=>r.price||r.sold_out).map(r=>({id:ID[r.category],price:each(r.price),soldOut:!!r.sold_out,pics:goodPics(r.images,5)})),
+    more:all.filter(r=>!base.includes(r)&&r.name&&r.sold_out!==true&&(!priced||r.price)).map(r=>({id:('n_'+r.name.toLowerCase().replace(/[^a-z0-9]+/g,'_')).slice(0,40),name:r.name+(base.some(b=>b.assigned&&b.category===r.category)&&/^(interior|ocean ?view|balcony|suite)$/i.test(r.name)?', you choose the cabin':''),type:r.category==='Oceanview'?'Ocean view':r.category||'Other rooms',price:each(r.price),pics:goodPics(r.images,5),about:[range(r.size_sqft),+r.capacity&&'sleeps '+ +r.capacity].filter(Boolean).join(', ').replace(/^s/,'S')})).filter((r,i,a)=>a.findIndex(x=>x.id===r.id)===i),
     taxed:!!taxed.length&&taxed.every(x=>x===true),due:p.final_payment_date||'',tips:each(all.find(r=>r.gratuities)?.gratuities),deposit:p.kind==='cruise'&&p.deposit?.currency==='USD'?p.deposit.amount_cents:null,
-    days:(p.itinerary||[]).filter(d=>d.date).map(d=>/\bat sea\b/i.test(d.place)?{date:d.date,place:'',note:'At sea',arrive:'',depart:''}:{date:d.date,place:portName(d.place),note:'',arrive:clock12(d.arrive),depart:clock12(d.depart)}),
-    exc:(p.excursions||[]).map(e=>({name:portName(e.name),port:portName(e.port),date:e.date||'',dur:e.duration||'',price:each(e.price),url:e.url||''})),
+    days:(p.itinerary||[]).filter(d=>d.date).map(d=>/\bat sea\b/i.test(d.place)?{date:d.date,place:'',note:'At sea',arrive:'',depart:''}:{date:d.date,place:portName(d.place),note:'',arrive:clock12(d.arrive),depart:clock12(d.depart),pics:goodPics(d.images,4)}),
+    exc:(p.excursions||[]).map(e=>({name:portName(e.name),port:portName(e.port),date:e.date||'',dur:e.duration||'',price:each(e.price),url:e.url||'',pics:goodPics(e.images,3)})),
     totals:Object.fromEntries((p.cruise?.excursion_ports||[]).map(x=>[portName(x.port),x.total]))}}
 // Two addresses for the same page and dates count as one.
 const readKey=u=>{try{const x=new URL(u),s=[...x.searchParams].find(([k])=>/^saildate$/i.test(k));return x.hostname.replace(/^www\./,'')+x.pathname.replace(/\/$/,'').toLowerCase()+(s?'?'+s[1]:x.search)}catch{return u}};
