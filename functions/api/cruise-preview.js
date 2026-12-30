@@ -23,9 +23,9 @@ function extractRooms(html,base,kind){
  return Array.from(found.values()).sort((a,b)=>Number(!!b.image_url)-Number(!!a.image_url)).slice(0,32)
 }
 
-function cabinSubtype(name){const n=clean(name);if(n.length<3||n.length>100||/\b(?:choose|select|view all|learn more|from|starting at|available|accommodations|staterooms|cabins|explore|book|find|compare)\b/i.test(n))return null;const category=/\bsuite\b/i.test(n)?'Suite':/\b(?:balcony|veranda|verandah)\b/i.test(n)?'Balcony':/\b(?:ocean[\s-]?view|porthole)\b/i.test(n)?'Oceanview':/\b(?:interior|inside)\b/i.test(n)?'Interior':null;return category?{category,name:n}:null}
+function cabinSubtype(name){const n=clean(name);if(n.length<3||n.length>100||/\b(?:choose|select|view all|learn more|from|starting at|available|accommodations|staterooms|cabins|explore|book|find|compare|this|your|our|ship|deck)\b/i.test(n))return null;const category=/\bsuite\b/i.test(n)?'Suite':/\b(?:balcony|veranda|verandah)\b/i.test(n)?'Balcony':/\b(?:ocean[\s-]?view|porthole)\b/i.test(n)?'Oceanview':/\b(?:interior|inside)\b/i.test(n)?'Interior':null;return category?{category,name:n}:null}
 function cabinPrice(text){const m=text.match(/(?:USD\s*)?\$\s*([0-9][0-9,]*(?:\.\d{2})?)\s*(?:USD\s*)?(?:\/\s*(?:person|guest|pp)|per\s+(?:person|guest)|pp\b)/i);if(!m)return null;const amount=Number(m[1].replace(/,/g,''));return Number.isFinite(amount)&&amount>0?{amount,currency:'USD',basis:'per person',status:'Published estimate — verify for selected sailing'}:null}
-function extractCabinSubtypes(html,source,catalog=false){
+export function extractCabinSubtypes(html,source,catalog=false){
  const visible=html.replace(/<(script|style|nav|footer|header)\b[^>]*>[\s\S]*?<\/\1>/gi,' '),heads=[...visible.matchAll(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi)],found=new Map();
  const put=(type,fragment)=>{const desc=clean(fragment).slice(0,1200),photos=imageTags(fragment,source).filter(p=>!p.alt||cabinSubtype(p.alt)?.name.toLowerCase()===type.name.toLowerCase()).map(p=>p.url).slice(0,6),price=catalog?null:cabinPrice(desc),capacity=desc.match(/\b(?:sleeps?|accommodates?|up to)\s+(\d{1,2})\s+(?:guests?|people|persons?)\b/i)?.[1];const key=type.name.toLowerCase();const old=found.get(key);const images=[...new Set([...(old?.images||[]),...photos])].slice(0,6);found.set(key,{category:type.category,cabin_name:type.name,description:old?.description||desc||type.name,images,image_url:images[0]||null,source_url:source,scope:catalog?'Ship accommodation catalog':'Linked page accommodation',availability:'Not confirmed for sailing',capacity:capacity?Number(capacity):old?.capacity||null,price:old?.price||price})};
  for(let i=0;i<heads.length;i++){const h=heads[i],type=cabinSubtype(h[2]);if(!type)continue;const fragment=visible.slice(h.index+h[0].length,Math.min(heads[i+1]?.index??visible.length,h.index+h[0].length+4500));put(type,fragment)}
@@ -45,6 +45,19 @@ export function shipStaterooms(html,source){
   if(!description)continue;
   const images=[...new Set([photoUrl(m[1].match(/background-image:\s*url\(\s*['"]?([^'")]+)/i)?.[1]||'x.gif',source),...imageTags(m[1],source).map(x=>x.url)].filter(Boolean))].slice(0,6);
   out.push({category:plain||'Themed',cabin_name:plain?plain+' stateroom':heading,description,images,image_url:images[0]||null,source_url:source,scope:'Ship accommodation catalog',availability:'Not confirmed for sailing',capacity:null,price:null})}
+ if(out.length)return out;
+ // Other ship pages use a slider: each named room has photos, a floor plan, then a caption.
+ const slides=[...html.matchAll(/<div\b[^>]*\btitle="([^"]{5,140})"[^>]*background-image:\s*url\(\s*['"]?([^'")]+)[^>]*>/gi)],ship=source.split('/').pop().replace(/-/g,' ');
+ for(const [i,m] of slides.entries()){
+  let name=clean(m[1]).replace(/\s*floor\s?plan$/i,'');if(name.toLowerCase().startsWith(ship+' '))name=name.slice(ship.length+1);
+  const category=/\bsuite\b/i.test(name)?'Suite':/\bbalcony\b/i.test(name)?'Balcony':/\bocean[\s-]?view\b/i.test(name)?'Oceanview':/\binterior\b/i.test(name)?'Interior':null;if(!category)continue;
+  if(/^(?:interior|ocean[\s-]?view|balcony|suite)(?: stateroom)?$/i.test(name))name=category+' stateroom';
+  const url=photoUrl(m[2],source);let room=out.find(x=>x.cabin_name===name);
+  if(!room){room={category,cabin_name:name,description:'',images:[],image_url:null,source_url:source,scope:'Ship accommodation catalog',availability:'Not confirmed for sailing',capacity:null,price:null};out.push(room)}
+  if(url&&!room.images.includes(url)&&room.images.length<6)room.images.push(url);room.image_url=room.images[0]||null;
+  const after=html.slice(m.index+m[0].length,slides[i+1]?.index??m.index+m[0].length+3000);
+  room.description||=clean(after.match(/<span\b[^>]*class="caption"[^>]*>([\s\S]*?)<\/span>/i)?.[1]).replace(/&([a-z]+);/gi,(x,k)=>ENTITIES[k.toLowerCase()]||x).slice(0,500);
+ }
  return out}
 async function readCabinCatalog(url,signal){if(!url)return [];try{const response=await fetch(url,{redirect:'manual',signal,headers:{Accept:'text/html','User-Agent':'GetawayCrewPreview/1.0'}});if(!response.ok||!response.headers.get('content-type')?.includes('text/html'))return [];const reader=response.body?.getReader();if(!reader)return [];const decoder=new TextDecoder();let bytes=0,html='';try{while(bytes<1500000){const n=await reader.read();if(n.done)break;const chunk=n.value.subarray(0,1500000-bytes);bytes+=chunk.length;html+=decoder.decode(chunk,{stream:true})}html+=decoder.decode()}finally{await reader.cancel().catch(()=>{})}const tiles=shipStaterooms(html,url);return tiles.length?tiles:extractCabinSubtypes(html,url,true)}catch{return []}}
 function combineCabins(...groups){const out=new Map();for(const group of groups)for(const item of group){const key=item.cabin_name.toLowerCase().replace(/\s+/g,' ').trim(),old=out.get(key);if(!old){out.set(key,item);continue}const images=[...new Set([...(old.images||[]),...(item.images||[])])].slice(0,6);out.set(key,{...item,...old,images,image_url:images[0]||null,description:old.description?.length>=item.description?.length?old.description:item.description,price:old.price||item.price||null})}return [...out.values()].slice(0,80)}

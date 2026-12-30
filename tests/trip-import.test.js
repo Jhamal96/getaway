@@ -80,7 +80,7 @@ test('cruise line data fills dated fares and excursions; a refused page still wo
       sailings: [{ departureDate: '2027-03-07T00:00:00.000Z', arrivalDate: '2027-03-14T00:00:00.000Z', lowestPrice: 560, rooms: { interior: { price: 560, priceCurrency: 'USD' }, suite: { price: 900, priceCurrency: 'USD', soldOut: true } } }] }] };
   const u = new URL(CARNIVAL), line = await readCruiseLine(u, get), p = readTrip({ url: u, html: null }, [], null, line).plan;
   assert.equal(p.blocked, false); assert.deepEqual(p.missing, []);
-  assert.deepEqual([p.rooms[0].price.amount_cents, p.rooms[0].price.occupancy, p.rooms[0].price.taxes_included], [56000, 2, true]);
+  assert.deepEqual([p.rooms[0].price.amount_cents, p.rooms[0].price.occupancy, p.rooms[0].price.taxes_included], [56000, 2, null]);
   assert.equal(p.rooms[1].sold_out, true); assert.equal(p.rooms[1].price, null);
   assert.deepEqual([p.excursions[0].port, p.excursions[0].date, p.excursions[0].child_price.amount_cents], ['Nassau', '2027-03-08', 4000]);
   const undated = await readCruiseLine(new URL(CARNIVAL.replace('&sailDate=03072027', '')), get);
@@ -153,4 +153,13 @@ test('endpoint: several links, one of them unsupported', async () => {
     assert.equal(status, 200); assert.equal(body.plans.length, 1); assert.deepEqual(body.sources.map(s => !!s.error), [false, true, true]);
     assert.equal((await post({ urls: [] }))[0], 400); assert.equal((await post({ urls: Array.from({ length: 7 }, (_, i) => CARNIVAL + i) }))[0], 400);
   } finally { globalThis.fetch = real; }
+});
+
+test('ship page slider: named rooms with photos; page headings are not rooms', async () => {
+  const { shipStaterooms, extractCabinSubtypes } = await import('../functions/api/cruise-preview.js');
+  const slide = (t, f) => `<div title="${t}" style="height:100%; background-image: url('/-/media/${f}.jpg')"></div>`;
+  const src = 'https://www.carnival.com/cruise-ships/carnival-firenze';
+  const rooms = shipStaterooms(`<h2>INSIDE THIS SHIP</h2>${slide('Carnival Firenze Interior with Porthole Stateroom', 'a')}${slide('Carnival Firenze Interior with Porthole Stateroom Floorplan', 'a_fl')}<span class="caption"><p>Two portholes.</p></span>${slide('Carnival Firenze Interior Stateroom', 'b')}`, src);
+  assert.deepEqual(rooms.map(r => [r.cabin_name, r.images.length, r.description]), [['Interior with Porthole Stateroom', 2, 'Two portholes.'], ['Interior stateroom', 1, '']]);
+  assert.deepEqual(extractCabinSubtypes('<h2>INSIDE THIS SHIP</h2><p>Layers</p>', src, true), []);
 });

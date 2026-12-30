@@ -50,7 +50,9 @@ async function carnival(u, get) {
   const data = await get(CARNIVAL + '/cruisesearch/api/search/itinerary?' + query);
   const it = data?.itineraries?.find(x => x.code === s.code);
   if (!it) return null;
-  const included = data.taxesIncludedUSEnabled === true && s.currency === 'USD';
+  // Unknown on purpose. Carnival's page says "Taxes and fees are included", but its data says "NotIncluded" with a tax of 0,
+  // and the fare for one guest is exactly twice the fare for two, which a tax-inclusive fare would not be.
+  const included = null;
   const sailing = s.date && it.sailings?.find(x => isoDate(x.departureDate) === s.date);
   const lead = it.leadSailing, sameDay = s.date && isoDate(lead?.departureDate) === s.date;
   const labels = { interior: 'Interior', oceanview: 'Oceanview', balcony: 'Balcony', suite: 'Suite' };
