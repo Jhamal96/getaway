@@ -3,6 +3,9 @@
 import { money, isoDate, clock, readLink } from './trip-plan.js';
 
 const strip = s => String(s || '').replace(/<[^>]*>/g, ' ').replace(/&amp;/g, '&').replace(/&nbsp;/g, ' ').replace(/&#0?39;|&rsquo;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, ' ').trim();
+/** A description with its paragraphs and lists kept as plain text. */
+export const lines = html => String(html || '').replace(/\s+/g, ' ').replace(/<li\b[^>]*>/gi, '\n- ').replace(/<br\s*\/?>|<\/(?:p|div|ul|ol|h[1-6])>/gi, '\n')
+  .split('\n').map(strip).join('\n').replace(/\n{3,}/g, '\n\n').replace(/\n+(?=- )/g, '\n').replace(/^- ?$/gm, '').trim();
 const short = (s, n) => s.length > n ? s.slice(0, n).replace(/\s+\S*$/, '') + '…' : s;
 const fare = (value, currency, included, occupancy) => { const p = money(value, currency, 'per_person'); return p && { ...p, occupancy, taxes_included: included }; };
 
@@ -25,20 +28,31 @@ function outing(r, port, date) {
   const image = r.images?.find(g => /^\/shop\/medias\//.test(g?.url || ''));
   return {
     name: strip(r.name), port, date, duration: x.durationAmount && unit ? x.durationAmount + ' ' + (x.durationAmount === 1 ? unit.slice(0, -1) : unit) : null,
-    description: short(strip(r.summary || r.description), 220) || null, activity_level: x.activityLevel?.name || null,
+    description: short(strip(r.summary || r.description), 220) || null, details: lines(r.description) || null, activity_level: x.activityLevel?.name || null,
     // Carnival labels these "Starting at" and lists an adult and a child price, so they are per person.
     price: money(r.price?.value, r.price?.currencyIso, 'per_person'), child_price: money(x.childBasePriceData?.value, x.childBasePriceData?.currencyIso, 'per_person'),
     images: image ? [CARNIVAL + image.url] : [], url: /^\/shore-excursions\//.test(r.url || '') ? CARNIVAL + r.url : null
   };
 }
+// Carnival lists 24 per page and only honors `page` when a query is sent. Its default order
+// shuffles between requests, which loses items across pages; highest rated first holds still. Repeats are dropped all the same.
+export async function carnivalOutings(slug, get) {
+  const page = n => get(CARNIVAL + '/shop/plp/search/' + slug + '?rootCategoryCode=shoreex&q=%3Arating-desc&page=' + n).then(d => d?.productCategorySearchPageData);
+  const first = await page(0);
+  if (!first?.results?.length) return null;
+  const more = Math.min(first.pagination?.numberOfPages || 1, 8) - 1;
+  const rest = await Promise.all(Array.from({ length: Math.max(more, 0) }, (_, i) => page(i + 1).catch(() => null)));
+  const results = [first, ...rest].flatMap(p => p?.results || []).filter((r, i, all) => !r.url || all.findIndex(x => x.url === r.url) === i);
+  return { results, total: first.pagination?.totalNumberOfResults ?? results.length };
+}
 // A pasted excursion link: one port's list, or one outing from it.
 async function carnivalPort(slug, item, get) {
-  const page = (await get(CARNIVAL + '/shop/plp/search/' + slug + '?rootCategoryCode=shoreex'))?.productCategorySearchPageData;
-  if (!page?.results?.length) return null;
+  const page = await carnivalOutings(slug, get);
+  if (!page) return null;
   const port = strip(page.results[0].shoreExData?.portData?.name) || null;
   const all = page.results.map(r => outing(r, port, null)), one = item && all.find(x => x.url?.endsWith('/' + item));
   if (item && !one) return null;
-  return { name: one ? one.name : port + ' excursions', place: port, price: one?.price || null, excursions: one ? [one] : all, excursion_ports: [{ port, date: null, total: page.pagination?.totalNumberOfResults ?? all.length, url: CARNIVAL + '/shore-excursions/' + slug }], rooms: [], days: [], sailings: [] };
+  return { name: one ? one.name : port + ' excursions', place: port, price: one?.price || null, excursions: one ? [one] : all, excursion_ports: [{ port, date: null, total: page.total, url: CARNIVAL + '/shore-excursions/' + slug }], rooms: [], days: [], sailings: [] };
 }
 
 const METAS = { interior: ['Interior', 'IS'], oceanview: ['Oceanview', 'OS'], balcony: ['Balcony', 'OB'], suite: ['Suite', 'SU'] };
@@ -120,7 +134,7 @@ async function carnival(u, get) {
   const [ship, prices, lists] = await Promise.all([
     code ? get(CARNIVAL + '/coreapi/domaincontent/Ship?shipCode=' + code + '&lang=en').catch(() => null) : null,
     Promise.all(code && /^\d+$/.test(sailing?.sailingId || '') ? open.map(([, [, meta]]) => carnivalPrices(s, sailing, code, meta, get)) : []),
-    Promise.all(ports.map(d => get(CARNIVAL + '/shop/plp/search/' + portSlug(d.port) + '?rootCategoryCode=shoreex').catch(() => null)))
+    Promise.all(ports.map(d => carnivalOutings(portSlug(d.port), get).catch(() => null)))
   ]);
   // The booking step answers 409 when a room type has nothing left for this many guests, even if the search still shows a fare.
   for (const r of out.rooms) if (prices.some(p => p?.none_left === METAS[r.category.toLowerCase()][1])) Object.assign(r, { sold_out: true, price: null });
@@ -144,10 +158,10 @@ async function carnival(u, get) {
   out.taxes_fees ||= money(quote?.taxesAndFeesPerPerson, quote?.sailingCurrency, 'per_person');
   if (cabin?.paymentAndDeposit?.deposit) out.deposit = { ...money(cabin.paymentAndDeposit.deposit, quote.sailingCurrency, 'total'), occupancy: s.guests };
   out.final_payment_date = isoDate(cabin?.paymentAndDeposit?.finalPaymentDate);
-  lists.forEach((list, i) => {
-    const page = list?.productCategorySearchPageData, port = strip(ports[i].port), date = sameDay ? isoDate(ports[i].date) : null;
-    if (!page?.results?.length) return;
-    out.excursion_ports.push({ port, date, total: page.pagination?.totalNumberOfResults ?? page.results.length, url: CARNIVAL + '/shore-excursions/' + portSlug(port) });
+  lists.forEach((page, i) => {
+    const port = strip(ports[i].port), date = sameDay ? isoDate(ports[i].date) : null;
+    if (!page) return;
+    out.excursion_ports.push({ port, date, total: page.total, url: CARNIVAL + '/shore-excursions/' + portSlug(port) });
     out.excursions.push(...page.results.map(r => outing(r, port, date)));
   });
   return out;
