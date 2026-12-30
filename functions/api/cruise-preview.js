@@ -1,11 +1,11 @@
-const ALLOWED=['royalcaribbean.com','carnival.com','ncl.com','princess.com','celebritycruises.com','msccruises.com','disneycruise.disney.go.com','virginvoyages.com','hollandamerica.com','cunard.com','expedia.com','vacationstogo.com','booking.com','hotels.com','marriott.com','hilton.com','hyatt.com','ihg.com','wyndhamhotels.com','choicehotels.com','accor.com','sandals.com','beaches.com','viator.com','getyourguide.com','tripadvisor.com','visitflorida.com','miamiandbeaches.com','disneyworld.disney.go.com','universalorlando.com','seaworld.com','cruisecritic.com','cruiseline.com','cruisemapper.com','airbnb.com','vrbo.com','travelocity.com','orbitz.com','kayak.com'];
-function safe(raw){const u=new URL(raw);const h=u.hostname.toLowerCase();if(u.protocol!=='https:'||u.username||u.password||(u.port&&u.port!=='443')||!ALLOWED.some(d=>h===d||h.endsWith('.'+d)))throw Error('This provider is not yet supported. Use a public HTTPS link from a supported cruise, hotel, attraction or travel website.');return u}
+import {hostAllowed,buildPlan,linkKind,priceText} from '../lib/trip-plan.js';
+function safe(raw){const u=new URL(raw);const h=u.hostname.toLowerCase();if(u.protocol!=='https:'||u.username||u.password||(u.port&&u.port!=='443')||!hostAllowed(h))throw Error('This provider is not yet supported. Use a public HTTPS link from a supported cruise, hotel, attraction or travel website.');return u}
 function clean(s){return String(s||'').replace(/<[^>]*>/g,' ').replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/\s+/g,' ').trim()}
 function meta(html,key){for(const tag of html.match(/<meta\b[^>]*>/gi)||[]){if(!new RegExp('(?:property|name)\\s*=\\s*["\\x27]'+key.replace(/[.*+?^$()|[\]{}]/g,'\\$&')+'["\\x27]','i').test(tag))continue;return clean(tag.match(/content\s*=\s*(?:"([^"]*)"|'([^']*)')/i)?.slice(1).find(Boolean)||'')}return ''}
 function attr(tag,name){const m=tag.match(new RegExp('(?:^|\\s)'+name+'\\s*=\\s*(?:"([^"]*)"|\'([^\']*)\'|([^\\s>]+))','i'));return m?clean(m[1]??m[2]??m[3]??''):''}
 function photoUrl(raw,base){try{const u=new URL(raw,base);if(u.protocol!=='https:'||u.username||u.password||(u.port&&u.port!=='443')||/\.(?:svg|gif|ico)$/i.test(u.pathname)||/(?:^|[\/_.-])(?:logo|icon|sprite|pixel|spacer|tracking|placeholder|blank|avatar)(?:[\/_.-]|$)/i.test(u.pathname))return null;return u.href}catch{return null}}
 function imageTags(html,base){const out=[];for(const m of html.matchAll(/<img\b[^>]*>/gi)){const tag=m[0],alt=attr(tag,'alt')||attr(tag,'title');if(/\b(?:logo|icon|placeholder|tracking pixel)\b/i.test(alt))continue;const sets=(attr(tag,'data-srcset')||attr(tag,'srcset')).split(',').map(x=>x.trim().split(/\s+/)[0]).filter(Boolean);const candidates=[attr(tag,'data-original'),attr(tag,'data-lazy-src'),attr(tag,'data-src'),...sets.reverse(),attr(tag,'src')];const url=candidates.map(x=>x&&photoUrl(x,base)).find(Boolean);if(url&&!out.some(x=>x.url===url))out.push({url,alt});if(out.length>=60)break}return out}
-function urls(html,base,overview=false){const out=imageTags(html,base).map(x=>x.url);if(overview)for(const key of ['og:image','twitter:image']){const v=meta(html,key);if(v){const url=photoUrl(v,base);if(url)out.unshift(url)}}return [...new Set(out)].slice(0,16)}
+function urls(html,base,overview=false){const out=imageTags(html,base).map(x=>x.url);if(overview)for(const key of ['og:image','twitter:image']){const v=meta(html,key);if(/^https:\/\//.test(v)){const url=photoUrl(v,base);if(url)out.unshift(url)}}return [...new Set(out)].slice(0,16)}
 const cabinPatterns=[['Interior',/\b(?:interior|inside)\s+(?:staterooms?|cabins?|rooms?)\b/i],['Oceanview',/\b(?:ocean[\s-]?view|oceanview)\s+(?:staterooms?|cabins?|rooms?)\b/i],['Balcony',/\b(?:balcony|veranda|verandah)\s+(?:staterooms?|cabins?|rooms?)\b/i],['Suite',/\b(?:(?:mini|junior|grand|penthouse|owner.s)\s*[- ]?\s*)?suites?\b/i]];
 const hotelPatterns=[['Standard',/\b(?:standard|classic|basic)\s+rooms?\b/i],['Deluxe',/\bdeluxe\s+(?:king|queen|double|twin|guest)?\s*rooms?\b/i],['King',/\b(?:king|king-size)\s+(?:guest\s+)?rooms?\b/i],['Queen',/\b(?:queen|queen-size|two queen)\s+(?:guest\s+)?rooms?\b/i],['Double / twin',/\b(?:double|twin)\s+(?:guest\s+)?rooms?\b/i],['Family',/\bfamily\s+rooms?\b/i],['Accessible',/\baccessible\s+(?:guest\s+)?rooms?\b/i],['Suite',/\b(?:(?:junior|executive|presidential|penthouse)\s+)?suites?\b/i]];
 function extractRooms(html,base,kind){
@@ -42,7 +42,7 @@ function itineraryDays(html,source){
  const heads=[...visible.matchAll(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi)];
  const photos=imageTags(visible,source);const rows=[];const selection=sailingSelection(source);
  const normalize=x=>clean(x).toLowerCase().replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim();
- for(let i=0;i<heads.length;i++){const h=heads[i];const match=clean(h[2]).match(/^Day\s+(\d{1,2})\s*[:–—-]\s*(.+)$/i);if(!match)continue;const day=Number(match[1]),destination=match[2].trim();if(day<1||day>60||destination.length>150)continue;
+ for(let i=0;i<heads.length;i++){const h=heads[i];const match=clean(h[2]).match(/^Day\s+(\d{1,2})\s*[:–—-]\s*(.+)$/i);if(!match)continue;const day=Number(match[1]),destination=match[2].trim();if(day<1||day>60||destination.length>150||/^ship meetups$/i.test(destination))continue;
  const following=visible.slice(h.index+h[0].length,Math.min(heads[i+1]?.index??visible.length,h.index+h[0].length+6500));const text=clean(following);
  const time=text.match(/\b(?:Departs?|Arrives?)\s+at\s+\d{1,2}:\d{2}\s*(?:AM|PM)\b|\b\d{1,2}:\d{2}\s*(?:AM|PM)\s*[-–—]\s*\d{1,2}:\d{2}\s*(?:AM|PM)\b/i)?.[0]||'';
  const port=normalize(destination).replace(/^relaxaway /,'');const relevant=port.length>3&&!/fun day at sea|ship meetups/.test(port)?photos.filter(p=>normalize(p.alt).includes(port)).map(p=>p.url):[];
@@ -78,4 +78,57 @@ function extractSections(html,source){
  }
  const days=itineraryDays(html,source);if(days.length){result.itinerary=days.map(x=>x.description);details.itinerary=days}return {sections:result,section_details:details,itinerary_days:days};
 }
-export async function onRequestPost({request}){try{const token=(request.headers.get('Authorization')||'').replace(/^Bearer\s+/i,'');if(!token) return Response.json({error:'Sign in first.'},{status:401});const key='sb_publishable_36ZFrrvF0SALg27Pg2RKBA_U59eJTF-';const auth=await fetch('https://mgehamvbkugwctdcmqcp.supabase.co/auth/v1/user',{headers:{apikey:key,Authorization:'Bearer '+token}});if(!auth.ok)return Response.json({error:'Your session expired. Sign in again.'},{status:401});const body=await request.text();if(body.length>3500)throw Error('Link request too large.');const raw=JSON.parse(body).url;let u=safe(raw);let response;const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),8000);try{for(let i=0;i<4;i++){response=await fetch(u.href,{redirect:'manual',signal:controller.signal,headers:{Accept:'text/html','User-Agent':'GetawayCrewPreview/1.0'}});if(response.status>=300&&response.status<400){const loc=response.headers.get('location');if(!loc)throw Error('Redirect without destination.');u=safe(new URL(loc,u).href);continue}break}if(!response?.ok||!response.headers.get('content-type')?.includes('text/html'))throw Error('Website does not allow an HTML preview.');const reader=response.body?.getReader();if(!reader)throw Error('No readable page content.');let bytes=0;const chunks=[];while(bytes<1500000){const n=await reader.read();if(n.done)break;chunks.push(n.value);bytes+=n.value.length}await reader.cancel().catch(()=>{});const data=new Uint8Array(Math.min(bytes,1500000));let p=0;for(const chunk of chunks){const n=Math.min(chunk.length,data.length-p);data.set(chunk.subarray(0,n),p);p+=n;if(p===data.length)break}const html=new TextDecoder().decode(data);const title=meta(html,'og:title')||clean(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1])||u.hostname;const description=meta(html,'og:description')||meta(html,'description');const jsonld=structured(html);const text=clean(html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,' ').replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi,' '));const shipHeading=clean(html.match(/<h[1-6]\b[^>]*>\s*Get to Know\s+([^<]+)<\/h[1-6]>/i)?.[1]);const ship=shipHeading||(title+' '+description).match(/(?:aboard|on board|ship[: ]+)([A-Za-z][A-Za-z0-9 &'\-]{3,65})/i)?.[1]?.trim()||'';const catalogUrl=relatedCabinCatalog(html,u.href);const catalog=await readCabinCatalog(catalogUrl,controller.signal);const cabins=combineCabins(extractCabinSubtypes(html,u.href),catalog,extractRooms(html,u.href,'cabin'));return Response.json({source_url:u.href,domain:u.hostname,title:title.slice(0,160),description:description.slice(0,600),ship,sailing_selection:sailingSelection(u.href),images:urls(html,u.href,true),cabins,cabin_catalog_url:catalogUrl,rooms:extractRooms(html,u.href,'hotel'),...extractSections(html,u.href),structured_data:jsonld.slice(0,4),fetched_at:new Date().toISOString(),warning:'Only information visible on the linked public page is extracted. Missing cabins, ports, dates or prices are not inferred.'})}finally{clearTimeout(timeout)}}catch(e){return Response.json({error:e?.message||'Unable to preview link.'},{status:400})}}
+// Pages that answer "200 OK" but only hold a bot check are refusals, not trip details.
+const REFUSED=/^(?:access denied|just a moment|pardon our interruption|attention required|are you a (?:human|robot)|robot or human|security check|bot or not|challenge validation|request unsuccessful)|unusual traffic|verify (?:that )?you are (?:a )?human/i;
+async function readPage(start,signal){
+ let u=start;
+ for(let i=0;i<4;i++){
+  const response=await fetch(u.href,{redirect:'manual',signal,headers:{Accept:'text/html','User-Agent':'GetawayCrewPreview/1.0'}});
+  if(response.status>=300&&response.status<400){const loc=response.headers.get('location');if(!loc)return {url:u,html:null,status:response.status};u=safe(new URL(loc,u).href);continue}
+  if(!response.ok||!response.headers.get('content-type')?.includes('text/html')){await response.body?.cancel().catch(()=>{});return {url:u,html:null,status:response.status}}
+  const reader=response.body?.getReader();if(!reader)return {url:u,html:null,status:response.status};
+  const decoder=new TextDecoder();let bytes=0,html='';
+  try{while(bytes<MAX_PAGE){const n=await reader.read();if(n.done)break;const chunk=n.value.subarray(0,MAX_PAGE-bytes);bytes+=chunk.length;html+=decoder.decode(chunk,{stream:true})}html+=decoder.decode()}finally{await reader.cancel().catch(()=>{})}
+  const title=clean(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]);
+  return {url:u,html:REFUSED.test(title)?null:html,status:response.status}
+ }
+ return {url:u,html:null,status:310}
+}
+const MAX_PAGE=3000000;
+// Bookable outings: a named heading whose own block of text carries a price.
+export function excursionCards(html,source){
+ const visible=html.replace(/<(script|style|nav|footer|header)\b[^>]*>[\s\S]*?<\/\1>/gi,' '),heads=[...visible.matchAll(/<h([2-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi)],out=[];
+ for(let i=0;i<heads.length&&out.length<40;i++){const h=heads[i],name=clean(h[2]);if(name.length<4||name.length>140)continue;
+  const fragment=visible.slice(h.index+h[0].length,Math.min(heads[i+1]?.index??visible.length,h.index+h[0].length+4000)),body=clean(fragment),price=priceText(body);
+  if(!price||out.some(x=>x.name===name))continue;
+  const duration=body.match(/\b\d+(?:\.\d+)?(?:\s*[-–]\s*\d+(?:\.\d+)?)?\s*(?:hours?|hrs?|minutes?|mins?)\b/i)?.[0]||null;
+  out.push({name,port:null,date:null,duration,description:body.slice(0,300)||null,price,images:urls(fragment,source).slice(0,3),url:source})
+ }return out
+}
+export function readTrip(page,catalog=[],catalogUrl=null){
+ const {url:u,html}=page,href=u.href;
+ if(!html){const plan=buildPlan(href,null);return {source_url:href,domain:u.hostname,title:plan.name||plan.provider,description:'',ship:plan.cruise?.ship||'',sailing_selection:sailingSelection(href),images:[],cabins:[],cabin_catalog_url:null,rooms:[],sections:{itinerary:[],excursion:[],dining:[],onboard:[]},section_details:{itinerary:[],excursion:[],dining:[],onboard:[]},itinerary_days:[],structured_data:[],plan,fetched_at:new Date().toISOString(),warning:plan.provider+' did not let us read this page. Only details written in the link were used; add the rest by hand.'}}
+ const title=meta(html,'og:title')||clean(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1])||u.hostname;
+ const description=meta(html,'og:description')||meta(html,'description');
+ const jsonld=structured(html),kind=linkKind(href);
+ const shipHeading=clean(html.match(/<h[1-6]\b[^>]*>\s*Get to Know\s+([^<]+)<\/h[1-6]>/i)?.[1]);
+ const ship=shipHeading||(title+' '+description).match(/(?:aboard|on board|ship[: ]+)([A-Za-z][A-Za-z0-9 &'\-]{3,65})/i)?.[1]?.trim()||'';
+ const cabins=combineCabins(extractCabinSubtypes(html,href),catalog,extractRooms(html,href,'cabin')),rooms=extractRooms(html,href,'hotel'),images=urls(html,href,true),sections=extractSections(html,href);
+ const plan=buildPlan(href,{title,description,ship,images,cabins,hotelRooms:rooms,days:sections.itinerary_days,excursions:kind==='activity'?excursionCards(html,href):[],ld:jsonld,text:clean(html.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi,' '))});
+ return {source_url:href,domain:u.hostname,title:title.slice(0,160),description:description.slice(0,600),ship:ship||plan.cruise?.ship||'',sailing_selection:sailingSelection(href),images,cabins,cabin_catalog_url:catalogUrl,rooms,...sections,structured_data:jsonld.slice(0,4),plan,fetched_at:new Date().toISOString(),warning:'Only information visible on the linked public page is extracted. Missing cabins, ports, dates or prices are not inferred.'}
+}
+const KEY='sb_publishable_36ZFrrvF0SALg27Pg2RKBA_U59eJTF-';
+export async function onRequestPost({request}){try{
+ const token=(request.headers.get('Authorization')||'').replace(/^Bearer\s+/i,'');if(!token)return Response.json({error:'Sign in first.'},{status:401});
+ const auth=await fetch('https://mgehamvbkugwctdcmqcp.supabase.co/auth/v1/user',{headers:{apikey:KEY,Authorization:'Bearer '+token}});if(!auth.ok)return Response.json({error:'Your session expired. Sign in again.'},{status:401});
+ const body=await request.text();if(body.length>3500)throw Error('Link request too large.');
+ const start=safe(JSON.parse(body).url),controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),12000);
+ try{
+  // A slow or dropped connection is treated like a refusal, so the link's own details still come through.
+  const page=await readPage(start,controller.signal).catch(e=>{if(/not yet supported/.test(e?.message))throw e;return {url:start,html:null,status:0}});
+  // A refusal often redirects to a bare error page; the pasted link holds more.
+  if(!page.html)page.url=start;
+  const catalogUrl=page.html?relatedCabinCatalog(page.html,page.url.href):null;
+  return Response.json(readTrip(page,await readCabinCatalog(catalogUrl,controller.signal),catalogUrl))
+ }finally{clearTimeout(timeout)}
+}catch(e){return Response.json({error:e?.message||'Unable to preview link.'},{status:400})}}

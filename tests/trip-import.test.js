@@ -1,0 +1,73 @@
+// The HTML here is hand-written in the shape these sites publish; it is not a copy of a live page.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readTrip, onRequestPost } from '../functions/api/cruise-preview.js';
+import { readLink, isoDate, priceText } from '../functions/lib/trip-plan.js';
+
+const read = (url, html) => readTrip({ url: new URL(url), html }).plan;
+const CARNIVAL = 'https://www.carnival.com/itinerary/7-day-eastern-caribbean-cruise/miami/celebration/7-days/cbw?itinportcode=MIA&sailDate=03072027&numGuests=2&currency=USD&roomType=IS';
+
+test('a refused cruise link still gives dates, ship and port', () => {
+  const p = read(CARNIVAL, null);
+  assert.equal(p.blocked, true);
+  assert.equal(p.start_date, '2027-03-07'); assert.equal(p.end_date, '2027-03-14');
+  assert.equal(p.cruise.ship, 'Carnival Celebration'); assert.equal(p.cruise.departure_port, 'Miami');
+  assert.equal(p.guests, 2); assert.equal(p.price, null);
+  assert.deepEqual(p.missing, ['itinerary', 'rooms', 'room_prices', 'excursions']);
+});
+
+test('cruise page: days, times, stateroom price; the meetups row is not a day', () => {
+  const p = read(CARNIVAL, `<title>Carnival Cruise Line</title><h3>Day 1: Miami</h3><p>Departs at 3:30 PM</p><h3>Day 2: Nassau</h3><p>8:00 AM - 5:00 PM</p><h3>Day 7: Ship Meetups</h3><p>x</p><h3>Day 8: Miami</h3><p>Arrives at 8:00 AM</p>
+    <h3>Cove Balcony</h3><p>Sleeps 4 guests. $1,049 per person</p><p>Taxes, fees and port expenses $182.40 per person</p>`);
+  assert.deepEqual(p.itinerary.map(d => [d.day, d.date, d.place, d.arrive, d.depart]), [[1, '2027-03-07', 'Miami', null, '15:30'], [2, '2027-03-08', 'Nassau', '08:00', '17:00'], [8, '2027-03-14', 'Miami', '08:00', null]]);
+  assert.equal(p.name, '7 Day Eastern Caribbean Cruise'); assert.equal(p.end_time, '08:00');
+  const cabin = p.rooms.find(r => r.name === 'Cove Balcony');
+  assert.equal(cabin.capacity, 4); assert.deepEqual([cabin.price.amount_cents, cabin.price.basis], [104900, 'per_person']);
+  assert.equal(p.cruise.taxes_fees.amount_cents, 18240);
+});
+
+test('Royal Caribbean link', () => {
+  const l = readLink('https://www.royalcaribbean.com/itinerary/7-night-western-caribbean-from-miami-on-icon-IC07MIA-123?sailDate=2027-03-06');
+  assert.equal(l.ship, 'Icon of the Seas'); assert.equal(l.departure_port, 'Miami'); assert.equal(l.nights, 7);
+});
+
+test('stay: link dates plus published listing data', () => {
+  const p = read('https://www.airbnb.com/rooms/123?check_in=2027-03-07&check_out=2027-03-11&adults=6&children=2', `<title>x</title><script type="application/ld+json">${JSON.stringify({ '@type': 'VacationRental', name: 'Beach house', image: ['https://a.example/1.jpg'], address: { addressLocality: 'Miami Beach', addressRegion: 'FL' }, containsPlace: { occupancy: { value: 8 } } })}</script>`);
+  assert.equal(p.kind, 'stay'); assert.equal(p.nights, 4); assert.equal(p.guests, 8); assert.equal(p.capacity, 8);
+  assert.equal(p.place, 'Miami Beach, FL'); assert.deepEqual(p.missing, ['price']);
+});
+
+test('flight search link gives both legs but no times or price', () => {
+  const p = read('https://www.kayak.com/flights/ATL-MIA/2027-03-06/2027-03-14/2adults', null);
+  assert.equal(p.kind, 'flight'); assert.equal(p.guests, 2);
+  assert.deepEqual(p.flight.legs.map(l => [l.from, l.to, l.date]), [['ATL', 'MIA', '2027-03-06'], ['MIA', 'ATL', '2027-03-14']]);
+  assert.deepEqual(p.missing, ['airline', 'flight_times', 'price']);
+});
+
+test('excursion list', () => {
+  const p = read('https://www.carnival.com/shore-excursions/nassau', '<title>Nassau</title><h3>Reef snorkel</h3><p>3.5 hours</p><p>$69.99 per person</p><h3>About Nassau</h3><p>History</p>');
+  assert.equal(p.kind, 'activity'); assert.equal(p.excursions.length, 1);
+  assert.deepEqual([p.excursions[0].name, p.excursions[0].duration, p.excursions[0].price.amount_cents], ['Reef snorkel', '3.5 hours', 6999]);
+});
+
+test('unstated price basis stays unknown, impossible dates are dropped', () => {
+  assert.equal(priceText('from $499').basis, null);
+  assert.equal(isoDate('02302027'), null); assert.equal(isoDate('2027-02-30'), null);
+});
+
+test('endpoint: refusal and bot check become a partial plan, unknown hosts are rejected', async () => {
+  const real = globalThis.fetch;
+  const call = async (url, reply) => {
+    globalThis.fetch = async u => String(u).includes('supabase') ? new Response('{}') : reply();
+    const r = await onRequestPost({ request: new Request('https://x.test', { method: 'POST', headers: { Authorization: 'Bearer t' }, body: JSON.stringify({ url }) }) });
+    return [r.status, await r.json()];
+  };
+  try {
+    for (const reply of [() => new Response('no', { status: 403 }), () => new Response('<title>Just a moment...</title>', { headers: { 'content-type': 'text/html' } }), () => { throw new TypeError('reset'); }]) {
+      const [status, body] = await call(CARNIVAL, reply);
+      assert.equal(status, 200); assert.equal(body.plan.blocked, true); assert.equal(body.plan.end_date, '2027-03-14');
+    }
+    assert.equal((await call('https://evil.example/', () => new Response('')))[0], 400);
+    assert.equal((await call(CARNIVAL, () => new Response('', { status: 302, headers: { location: 'https://evil.example/' } })))[0], 400);
+  } finally { globalThis.fetch = real; }
+});

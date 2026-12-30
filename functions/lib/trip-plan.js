@@ -1,0 +1,246 @@
+// Turns a travel link, and whatever public HTML came back for it, into one trip plan.
+// Everything here is read from the link or the page. Nothing is guessed: what is absent goes in `missing`.
+
+const HOSTS = {
+  cruise: ['royalcaribbean.com', 'carnival.com', 'ncl.com', 'princess.com', 'celebritycruises.com', 'msccruises.com', 'msccruisesusa.com', 'disneycruise.disney.go.com', 'virginvoyages.com', 'hollandamerica.com', 'cunard.com', 'vacationstogo.com', 'cruisecritic.com', 'cruiseline.com', 'cruisemapper.com'],
+  stay: ['airbnb.com', 'vrbo.com', 'booking.com', 'hotels.com', 'marriott.com', 'hilton.com', 'hyatt.com', 'ihg.com', 'wyndhamhotels.com', 'choicehotels.com', 'accor.com', 'sandals.com', 'beaches.com'],
+  car: ['enterprise.com', 'hertz.com', 'avis.com', 'budget.com', 'alamo.com', 'nationalcar.com', 'turo.com', 'sixt.com'],
+  flight: ['delta.com', 'united.com', 'aa.com', 'southwest.com', 'jetblue.com', 'spirit.com', 'flyfrontier.com', 'alaskaair.com'],
+  activity: ['viator.com', 'getyourguide.com', 'tripadvisor.com', 'shoreexcursionsgroup.com', 'visitflorida.com', 'miamiandbeaches.com', 'disneyworld.disney.go.com', 'universalorlando.com', 'seaworld.com'],
+  other: ['expedia.com', 'travelocity.com', 'orbitz.com', 'kayak.com', 'priceline.com', 'skyscanner.com']
+};
+export const ALLOWED_HOSTS = Object.values(HOSTS).flat();
+const onHost = (host, domain) => host === domain || host.endsWith('.' + domain);
+export const hostAllowed = host => ALLOWED_HOSTS.some(d => onHost(host, d));
+
+const NAMES = { 'royalcaribbean.com': 'Royal Caribbean', 'carnival.com': 'Carnival', 'ncl.com': 'Norwegian Cruise Line', 'princess.com': 'Princess Cruises', 'celebritycruises.com': 'Celebrity Cruises', 'msccruises.com': 'MSC Cruises', 'msccruisesusa.com': 'MSC Cruises', 'disneycruise.disney.go.com': 'Disney Cruise Line', 'virginvoyages.com': 'Virgin Voyages', 'hollandamerica.com': 'Holland America', 'vacationstogo.com': 'Vacations To Go', 'airbnb.com': 'Airbnb', 'vrbo.com': 'Vrbo', 'booking.com': 'Booking.com', 'hotels.com': 'Hotels.com', 'aa.com': 'American Airlines', 'flyfrontier.com': 'Frontier', 'alaskaair.com': 'Alaska Airlines', 'jetblue.com': 'JetBlue', 'nationalcar.com': 'National', 'getyourguide.com': 'GetYourGuide', 'shoreexcursionsgroup.com': 'Shore Excursions Group', 'ihg.com': 'IHG' };
+function provider(host) {
+  const domain = ALLOWED_HOSTS.find(d => onHost(host, d)) || host;
+  const word = domain.split('.')[0];
+  return NAMES[domain] || word[0].toUpperCase() + word.slice(1);
+}
+
+export function linkKind(raw) {
+  const u = new URL(raw), host = u.hostname.toLowerCase(), path = u.pathname.toLowerCase();
+  if (/excursion|\/tours?(?:[/-]|$)|\/activit|\/attraction/.test(path)) return 'activity';
+  const known = Object.keys(HOSTS).find(k => k !== 'other' && HOSTS[k].some(d => onHost(host, d)));
+  if (known) return known;
+  if (/flight/.test(path)) return 'flight';
+  if (/\/(?:cars?|carsearch|car-rental)/.test(path)) return 'car';
+  if (/cruise/.test(path)) return 'cruise';
+  if (/hotel|lodging|vacation-rental/.test(path)) return 'stay';
+  return 'other';
+}
+
+// ---- small readers -------------------------------------------------------
+
+export function isoDate(value) {
+  const s = String(value ?? '').trim();
+  let m, y, mo, d;
+  if ((m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:$|T|\s)/))) [, y, mo, d] = m;
+  else if ((m = s.match(/^(\d{4})(\d{2})(\d{2})$/)) && +m[1] >= 2000 && +m[1] < 2100) [, y, mo, d] = m;
+  else if ((m = s.match(/^(\d{2})(\d{2})(\d{4})$/))) [, mo, d, y] = m;
+  else if ((m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/))) [, mo, d, y] = m;
+  else return null;
+  const date = new Date(Date.UTC(+y, +mo - 1, +d));
+  return date.getUTCFullYear() === +y && date.getUTCMonth() === +mo - 1 && date.getUTCDate() === +d ? date.toISOString().slice(0, 10) : null;
+}
+export function addDays(iso, n) {
+  const d = new Date(iso + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+const nightsBetween = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
+export function clock(value) {
+  const m = String(value ?? '').match(/\b(\d{1,2}):(\d{2})(?::\d{2})?\s*(AM|PM)?/i);
+  if (!m) return null;
+  let h = +m[1];
+  if (m[3]) h = h % 12 + (/pm/i.test(m[3]) ? 12 : 0);
+  return h < 24 && +m[2] < 60 ? String(h).padStart(2, '0') + ':' + m[2] : null;
+}
+export function money(amount, currency, basis = null) {
+  const n = typeof amount === 'number' ? amount : Number(String(amount ?? '').replace(/[^\d.]/g, ''));
+  return Number.isFinite(n) && n > 0 && n < 1e7 ? { amount_cents: Math.round(n * 100), currency: /^[A-Z]{3}$/.test(currency || '') ? currency : 'USD', basis, occupancy: null } : null;
+}
+export function priceText(text) {
+  const m = String(text || '').match(/(?:US)?\$\s*(\d[\d,]*(?:\.\d{2})?)/);
+  if (!m) return null;
+  const near = text.slice(m.index, m.index + m[0].length + 40);
+  const p = money(m[1].replace(/,/g, ''), 'USD', null);
+  if (p && /double occupancy|based on (?:2|two) guests/i.test(text)) p.occupancy = 2;
+  const basis = /per (?:person|guest|adult)|\/\s*(?:person|guest)|\bpp\b|\bavg pp\b/i.test(near) ? 'per_person' : /per night|\/\s*night|\bnightly\b/i.test(near) ? 'per_night' : /per day|\/\s*day/i.test(near) ? 'per_day' : /\btotal\b/i.test(near) ? 'total' : null;
+  return p && { ...p, basis };
+}
+const text = v => typeof v === 'string' ? v.replace(/<[^>]*>/g, ' ').replace(/&amp;/g, '&').replace(/&#0?39;|&rsquo;/g, "'").replace(/&quot;/g, '"').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim() || null : null;
+const title = s => s.replace(/[-_+]+/g, ' ').replace(/\b[a-z]/g, c => c.toUpperCase()).trim();
+const list = v => v == null ? [] : Array.isArray(v) ? v : [v];
+const picture = v => list(v).flatMap(x => typeof x === 'string' ? [x] : [x?.contentUrl || x?.url]).filter(x => typeof x === 'string' && x.startsWith('https://'));
+
+// ---- the link itself: still useful when the site refuses us ---------------
+
+export function readLink(raw) {
+  const u = new URL(raw), host = u.hostname.toLowerCase(), q = {};
+  for (const [k, v] of u.searchParams) q[k.toLowerCase().replace(/[^a-z]/g, '')] ??= v;
+  const pick = (...keys) => keys.map(k => q[k]).find(v => v != null && v !== '');
+  const date = (...keys) => keys.map(k => isoDate(q[k])).find(Boolean) || null;
+  const out = { kind: linkKind(raw), provider: provider(host) };
+  out.start_date = date('checkin', 'checkindate', 'chkin', 'arrival', 'arrivaldate', 'startdate', 'saildate', 'departuredate', 'departdate', 'pickupdate', 'fromdate', 'd');
+  out.end_date = date('checkout', 'checkoutdate', 'chkout', 'departure', 'enddate', 'returndate', 'dropoffdate', 'todate');
+  const inPath = [...u.pathname.matchAll(/\d{4}-\d{2}-\d{2}/g)].map(m => isoDate(m[0])).filter(Boolean);
+  out.start_date ||= inPath[0] || null;
+  if (inPath[1]) out.end_date ||= inPath[1];
+  const adults = Number(pick('adults', 'groupadults', 'numadults', 'numguests', 'guests', 'numberofguests') ?? u.pathname.match(/\/(\d+)adults/)?.[1]);
+  const children = Number(pick('children', 'groupchildren', 'numchildren')) || 0;
+  if (Number.isInteger(adults) && adults > 0 && adults + children <= 60) out.guests = adults + children;
+  const nights = u.pathname.match(/\b(\d{1,2})[-_](night|day)s?\b/i);
+  if (nights && out.kind === 'cruise') out.nights = Number(nights[1]);
+  if (onHost(host, 'carnival.com')) {
+    const m = u.pathname.match(/^\/itinerary\/([^/]+)\/([^/]+)\/([a-z0-9-]+)\/(\d+)-days/i);
+    if (m) Object.assign(out, { name: title(m[1]), departure_port: title(m[2]), ship: 'Carnival ' + title(m[3]), nights: Number(m[4]) });
+  } else if (onHost(host, 'royalcaribbean.com') || onHost(host, 'celebritycruises.com')) {
+    const m = u.pathname.match(/\/(?:itinerary\/)?(\d+)-night-(.+?)-from-(.+?)-on-([a-z0-9-]+)/i);
+    if (m) {
+      const royal = onHost(host, 'royalcaribbean.com');
+      // Royal Caribbean links write "icon"; the ship is "Icon of the Seas".
+      const ship = title(m[4].replace(/-[A-Z]{2}\d.*$/, ''));
+      Object.assign(out, { name: m[1] + ' Night ' + title(m[2]), departure_port: title(m[3]), ship: royal ? ship + (/of the seas/i.test(ship) ? '' : ' of the Seas') : ship, nights: Number(m[1]) });
+    }
+  }
+  if (out.kind === 'flight') {
+    const m = u.pathname.match(/\/([A-Z]{3})-([A-Z]{3})(?:\/|$)/);
+    const from = m?.[1] || pick('origin', 'from', 'origincity', 'departureairport', 'f'), to = m?.[2] || pick('destination', 'to', 'destinationcity', 'arrivalairport', 't');
+    if (/^[A-Za-z]{3}$/.test(from || '') && /^[A-Za-z]{3}$/.test(to || '')) {
+      const [a, b] = [from.toUpperCase(), to.toUpperCase()];
+      out.legs = [{ number: null, from: a, to: b, date: out.start_date, depart: null, arrive: null }];
+      if (out.end_date) out.legs.push({ number: null, from: b, to: a, date: out.end_date, depart: null, arrive: null });
+    }
+  }
+  return out;
+}
+
+// ---- schema.org blocks published for search engines ------------------------
+
+export function flattenLd(blocks) {
+  const out = [], seen = new Set();
+  (function walk(v, depth) {
+    if (!v || typeof v !== 'object' || depth > 8 || seen.has(v) || out.length > 400) return;
+    seen.add(v);
+    if (Array.isArray(v)) return v.forEach(x => walk(x, depth + 1));
+    if (v['@type']) out.push(v);
+    Object.values(v).forEach(x => walk(x, depth + 1));
+  })(blocks, 0);
+  return out;
+}
+const isType = (node, ...names) => list(node['@type']).some(t => names.includes(String(t).replace(/^.*[/#]/, '')));
+function offerPrice(node) {
+  for (const o of list(node?.offers)) {
+    const spec = list(o?.priceSpecification)[0] || {};
+    const unit = String(spec.unitText || spec.unitCode || '').toLowerCase();
+    const p = money(o?.price ?? o?.lowPrice ?? spec.price, o?.priceCurrency || spec.priceCurrency, /night|day/.test(unit) ? 'per_night' : /person|guest/.test(unit) ? 'per_person' : null);
+    if (p) return p;
+  }
+  return null;
+}
+const address = a => typeof a === 'string' ? text(a) : a ? [a.streetAddress, a.addressLocality, a.addressRegion, typeof a.addressCountry === 'object' ? a.addressCountry?.name : a.addressCountry].map(text).filter(Boolean).join(', ') || null : null;
+
+export function readLd(blocks) {
+  const nodes = flattenLd(blocks), out = { rooms: [], itinerary: [], excursions: [], legs: [], images: [] };
+  const main = nodes.find(n => isType(n, 'VacationRental', 'Hotel', 'LodgingBusiness', 'Resort', 'Apartment', 'House', 'BedAndBreakfast', 'TouristTrip', 'BoatTrip', 'Trip', 'Event', 'TouristAttraction', 'Car')) || nodes.find(n => isType(n, 'Product'));
+  if (main) {
+    out.name = text(main.name);
+    out.description = text(main.description);
+    out.images = picture(main.image).slice(0, 16);
+    out.place = address(main.address || main.location?.address) || text(main.location?.name);
+    out.start_date = isoDate(main.startDate || main.departureTime);
+    out.end_date = isoDate(main.endDate || main.arrivalTime);
+    out.start_time = clock(main.checkinTime);
+    out.end_time = clock(main.checkoutTime);
+    out.price = offerPrice(main);
+    out.capacity = Number(main.occupancy?.value ?? main.occupancy?.maxValue ?? list(main.containsPlace)[0]?.occupancy?.value) || null;
+    list(main.itinerary?.itemListElement || main.itinerary).forEach((e, i) => {
+      const place = text((e?.item || e)?.name);
+      if (place) out.itinerary.push({ day: Number(e?.position) || i + 1, place });
+    });
+  }
+  for (const n of nodes) {
+    if (isType(n, 'HotelRoom', 'Suite') && text(n.name)) out.rooms.push({ category: null, name: text(n.name), description: text(n.description), capacity: Number(n.occupancy?.value ?? n.occupancy?.maxValue) || null, price: offerPrice(n), images: picture(n.image).slice(0, 6) });
+    if (isType(n, 'Flight')) {
+      const port = a => text(a?.iataCode) || text(a?.name);
+      out.airline ||= text(n.provider?.name || n.airline?.name || n.seller?.name);
+      out.legs.push({ number: text(String(n.flightNumber ?? '')), from: port(n.departureAirport), to: port(n.arrivalAirport), date: isoDate(n.departureTime), depart: clock(String(n.departureTime ?? '').split('T')[1]), arrive: clock(String(n.arrivalTime ?? '').split('T')[1]) });
+    }
+  }
+  for (const l of nodes.filter(n => isType(n, 'ItemList'))) for (const e of list(l.itemListElement)) {
+    const item = e?.item && typeof e.item === 'object' ? e.item : e;
+    if (item && isType(item, 'Product', 'TouristTrip', 'Event', 'TouristAttraction') && text(item.name)) out.excursions.push({ name: text(item.name), port: null, date: null, duration: null, description: text(item.description), price: offerPrice(item), images: picture(item.image).slice(0, 4), url: typeof item.url === 'string' ? item.url : null });
+  }
+  return out;
+}
+
+// A dollar amount directly after its label, e.g. "Taxes, fees and port expenses $182.40 per person".
+function labelled(body, label) {
+  const m = String(body || '').match(new RegExp('(?:' + label.source + ')(?=(?:US)?\\$\\s*\\d)', 'i'));
+  return m ? priceText(body.slice(m.index + m[0].length, m.index + m[0].length + 70)) : null;
+}
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+function finalPayment(body) {
+  const m = String(body || '').match(/final payment[^.]{0,40}?\b(?:([A-Z][a-z]{2})[a-z]*\.? (\d{1,2}),? (\d{4})|(\d{1,2}\/\d{1,2}\/\d{4}))/);
+  if (!m) return null;
+  return m[4] ? isoDate(m[4]) : isoDate(m[3] + '-' + (MONTHS.indexOf(m[1].toLowerCase()) + 1) + '-' + m[2]);
+}
+
+// ---- one plan --------------------------------------------------------------
+
+const WANTED = {
+  cruise: ['name', 'start_date', 'end_date', 'ship', 'departure_port', 'itinerary', 'rooms', 'room_prices', 'excursions'],
+  stay: ['name', 'place', 'start_date', 'end_date', 'guests', 'price'],
+  car: ['company', 'model', 'pickup', 'dropoff', 'start_date', 'end_date', 'price'],
+  flight: ['airline', 'legs', 'flight_times', 'start_date', 'end_date', 'price'],
+  activity: ['name', 'start_date', 'price'],
+  other: ['name', 'start_date', 'end_date', 'price']
+};
+const has = v => Array.isArray(v) ? v.length > 0 : v != null && v !== '';
+
+/**
+ * @param {string} url final page address, or the pasted link when the site refused
+ * @param {{title?:string,description?:string,images?:string[],cabins?:object[],hotelRooms?:object[],days?:object[],excursions?:object[],ld?:object[],price?:object|null,ship?:string}|null} page null when blocked
+ */
+export function buildPlan(url, page) {
+  const link = readLink(url), p = page || {}, ld = readLd(p.ld || []);
+  const kind = link.kind;
+  let start = link.start_date || ld.start_date || null, end = link.end_date || ld.end_date || null;
+  const days = p.days || [];
+  const lastDay = days.length ? Math.max(...days.map(d => d.day)) : 0;
+  // A published day-by-day list is firmer than the "7-days" in a link.
+  let nights = lastDay > 1 ? lastDay - 1 : link.nights ?? null;
+  if (!end && start && nights && kind === 'cruise') end = addDays(start, nights);
+  if (start && end && end < start) end = null;
+  if (start && end) nights = nightsBetween(start, end);
+
+  const itinerary = days.length ? days.map(d => {
+    const times = (d.time || '').match(/\d{1,2}:\d{2}\s*(?:AM|PM)/gi) || [];
+    const departs = /departs?/i.test(d.time || '');
+    return { day: d.day, date: d.date || (start ? addDays(start, d.day - 1) : null), place: d.destination, arrive: departs ? null : clock(times[0]), depart: departs ? clock(times[0]) : clock(times[1]), images: d.images || [] };
+  }) : ld.itinerary.map(d => ({ ...d, date: start ? addDays(start, d.day - 1) : null, arrive: null, depart: null, images: [] }));
+
+  const room = r => ({ category: r.category || null, name: r.cabin_name || r.name, description: r.description || null, capacity: r.capacity || null, price: r.price?.amount ? money(r.price.amount, r.price.currency, 'per_person') : r.price?.amount_cents ? r.price : null, images: r.images || [] });
+  const rooms = (kind === 'cruise' ? p.cabins || [] : kind === 'stay' ? [...ld.rooms, ...(p.hotelRooms || [])] : []).map(room).filter((r, i, all) => all.findIndex(x => x.name.toLowerCase() === r.name.toLowerCase()) === i);
+
+  const plan = {
+    kind, name: ld.name || (link.name && kind === 'cruise' ? link.name : text(p.title)) || link.name || null, provider: link.provider, source_url: url,
+    start_date: start, end_date: end,
+    start_time: ld.start_time || (kind === 'cruise' ? itinerary.find(d => d.day === 1)?.depart : null) || null,
+    end_time: ld.end_time || (kind === 'cruise' && lastDay ? itinerary.find(d => d.day === lastDay && d.arrive)?.arrive : null) || null,
+    nights, guests: link.guests ?? null, capacity: ld.capacity || null,
+    place: ld.place || null, description: ld.description || text(p.description), images: [...new Set([...ld.images, ...(p.images || [])])].slice(0, 16),
+    price: p.price || ld.price || null, deposit: labelled(p.text, /\bdeposit\b[^$.]{0,40}/i), final_payment_date: finalPayment(p.text), rooms, itinerary, excursions: p.excursions?.length ? p.excursions : ld.excursions,
+    cruise: kind === 'cruise' ? { ship: text(p.ship) || link.ship || null, departure_port: link.departure_port || itinerary[0]?.place || null, taxes_fees: labelled(p.text, /tax(?:es)?,?\s*(?:&|and)?\s*(?:port\s*)?(?:fees|expenses)[^$.]{0,60}/i) } : null,
+    car: kind === 'car' ? { company: link.provider, model: ld.name || null, pickup: null, dropoff: null } : null,
+    flight: kind === 'flight' ? { airline: ld.airline || (HOSTS.flight.some(d => onHost(new URL(url).hostname, d)) ? link.provider : null), legs: ld.legs.length ? ld.legs : link.legs || [] } : null
+  };
+  const value = f => f === 'room_prices' ? plan.rooms.filter(r => r.price) : f === 'flight_times' ? (plan.flight?.legs || []).filter(l => l.depart) : plan.cruise?.[f] ?? plan.car?.[f] ?? plan.flight?.[f] ?? plan[f];
+  plan.found = WANTED[kind].filter(f => has(value(f)));
+  plan.missing = WANTED[kind].filter(f => !has(value(f)));
+  plan.blocked = !page;
+  return plan;
+}
