@@ -17,6 +17,11 @@ addEventListener('DOMContentLoaded',async()=>{
     e.preventDefault();e.stopPropagation();const f=e.target,b=f.querySelector('button');b.disabled=true;tell('Signing in');
     const{data,error}=await sb.auth.signInWithPassword({email:f.email.value.trim(),password:f.password.value});b.disabled=false;
     if(error)return tell(/invalid/i.test(error.message)?'That email and password do not match.':error.message);tell('');f.password.value='';enter(data.user)};
+  // The reset email may only link to the development site, whose admin page has the form for a new password.
+  document.getElementById('forgot').onclick=async e=>{
+    const f=gate().querySelector('form'),email=f.email.value.trim();if(!email||!f.email.checkValidity()){f.email.focus();return tell('Type your email first, then tap Forgot password.')}
+    e.target.disabled=true;tell('Sending the email');const{error}=await sb.auth.resetPasswordForEmail(email,{redirectTo:'https://getaway-crew-2-dev.pages.dev/admin/'});e.target.disabled=false;
+    tell(error?'The email was not sent: '+error.message:'If that email has an account, a reset link is on its way. Set the new password there, then come back here to sign in.')};
   const{data}=await sb.auth.getSession();if(data.session)enter(data.session.user);else{tell('');gate().querySelector('input').focus()}
   sb.auth.onAuthStateChange(ev=>{if(ev==='SIGNED_OUT'&&user){user=null;gate().hidden=false;tell('Please sign in again.')}})});
 
