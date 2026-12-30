@@ -59,7 +59,7 @@ export function shipStaterooms(html,source){
   room.description||=clean(after.match(/<span\b[^>]*class="caption"[^>]*>([\s\S]*?)<\/span>/i)?.[1]).replace(/&([a-z]+);/gi,(x,k)=>ENTITIES[k.toLowerCase()]||x).slice(0,500);
  }
  return out}
-async function readCabinCatalog(url,signal){if(!url)return [];try{const response=await fetch(url,{redirect:'manual',signal,headers:{Accept:'text/html','User-Agent':'GetawayCrewPreview/1.0'}});if(!response.ok||!response.headers.get('content-type')?.includes('text/html'))return [];const reader=response.body?.getReader();if(!reader)return [];const decoder=new TextDecoder();let bytes=0,html='';try{while(bytes<1500000){const n=await reader.read();if(n.done)break;const chunk=n.value.subarray(0,1500000-bytes);bytes+=chunk.length;html+=decoder.decode(chunk,{stream:true})}html+=decoder.decode()}finally{await reader.cancel().catch(()=>{})}const tiles=shipStaterooms(html,url);return tiles.length?tiles:extractCabinSubtypes(html,url,true)}catch{return []}}
+async function readCabinCatalog(url,signal,web){if(!url)return [];try{const response=await web.fetch(url,{redirect:'manual',signal,headers:{Accept:'text/html','User-Agent':'GetawayCrewPreview/1.0'}});if(!response.ok||!response.headers.get('content-type')?.includes('text/html'))return [];const reader=response.body?.getReader();if(!reader)return [];const decoder=new TextDecoder();let bytes=0,html='';try{while(bytes<1500000){const n=await reader.read();if(n.done)break;const chunk=n.value.subarray(0,1500000-bytes);bytes+=chunk.length;html+=decoder.decode(chunk,{stream:true})}html+=decoder.decode()}finally{await reader.cancel().catch(()=>{})}const tiles=shipStaterooms(html,url);return tiles.length?tiles:extractCabinSubtypes(html,url,true)}catch{return []}}
 function combineCabins(...groups){const out=new Map();for(const group of groups)for(const item of group){const key=item.cabin_name.toLowerCase().replace(/\s+/g,' ').trim(),old=out.get(key);if(!old){out.set(key,item);continue}const images=[...new Set([...(old.images||[]),...(item.images||[])])].slice(0,6);out.set(key,{...item,...old,images,image_url:images[0]||null,description:old.description?.length>=item.description?.length?old.description:item.description,price:old.price||item.price||null})}return [...out.values()].slice(0,80)}
 
 function structured(html){const out=[];for(const m of html.matchAll(/<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)){try{out.push(JSON.parse(m[1]))}catch{}if(out.length>=15)break}return out}
@@ -108,11 +108,11 @@ function extractSections(html,source){
 }
 // Pages that answer "200 OK" but only hold a bot check are refusals, not trip details.
 const REFUSED=/^(?:access denied|just a moment|pardon our interruption|attention required|are you a (?:human|robot)|robot or human|security check|bot or not\??$|\{\{managed-challenge|challenge validation|request unsuccessful)|unusual traffic|verify (?:that )?you are (?:a )?human/i;
-async function readPage(start,signal){
+async function readPage(start,signal,web){
  let u=start;
  for(let i=0;i<4;i++){
-  const response=await fetch(u.href,{redirect:'manual',signal,headers:{Accept:'text/html','User-Agent':'GetawayCrewPreview/1.0'}});
-  if(response.status>=300&&response.status<400){const loc=response.headers.get('location');if(!loc)return {url:u,html:null,status:response.status};u=safe(new URL(loc,u).href);continue}
+  const response=await web.fetch(u.href,{redirect:'manual',signal,headers:{Accept:'text/html','User-Agent':'GetawayCrewPreview/1.0'}});
+  if(response.status>=300&&response.status<400){const loc=response.headers.get('location');if(!loc)return {url:u,html:null,status:response.status};u=safe(new URL(loc,u).href);if(offLimits(u))return {url:u,html:null,status:response.status};continue}
   if(!response.ok||response.status===202||!response.headers.get('content-type')?.includes('text/html')){await response.body?.cancel().catch(()=>{});return {url:u,html:null,status:response.status}}
   const reader=response.body?.getReader();if(!reader)return {url:u,html:null,status:response.status};
   const decoder=new TextDecoder();let bytes=0,html='';
@@ -135,17 +135,17 @@ export function excursionCards(html,source){
 }
 // The current review screen reads cabins and excursions in its own older shape.
 const dollars=p=>new Intl.NumberFormat('en-US',{style:'currency',currency:p.currency}).format(p.amount_cents/100);
-function lineCabins(line,source){return (line?.rooms||[]).map(r=>({category:r.category,cabin_name:r.name,description:r.sold_out?'Sold out on this sailing when checked.':'Lowest fare for this sailing when checked.',images:[],image_url:null,source_url:source,scope:'Selected sailing',availability:r.sold_out?'Sold out when checked':'Available when checked',capacity:null,price:r.price?{amount:r.price.amount_cents/100,currency:r.price.currency,basis:'per person',status:'Published estimate — verify for selected sailing'}:null}))}
+function lineCabins(line,source){return (line?.rooms||[]).map(r=>({category:r.category,cabin_name:r.name,description:[r.sold_out?'Sold out on this sailing when checked.':r.price?'Price for this sailing when checked.':'',r.description].filter(Boolean).join(' '),images:r.images,image_url:r.images[0]||null,source_url:source,scope:r.price||r.sold_out?'Selected sailing':'Ship accommodation catalog',availability:r.sold_out?'Sold out when checked':r.price?'Available when checked':r.available===false?'Not offered for this sailing when checked':'Not confirmed for sailing',capacity:r.capacity||null,price:r.price?{amount:r.price.amount_cents/100,currency:r.price.currency,basis:'per person',status:'Published estimate — verify for selected sailing'}:null}))}
 function lineExcursions(all,line){if(!line?.excursions.length)return all;const items=line.excursions.slice(0,60).map(x=>({description:x.port+': '+x.name+(x.price?' · from '+dollars(x.price)+' per person':'')+(x.duration?' · '+x.duration:''),fee:x.price?'Additional fee':'Pricing not confirmed',images:x.images,source_url:x.url}));return {...all,sections:{...all.sections,excursion:items.map(x=>x.description)},section_details:{...all.section_details,excursion:items}}}
 export function readTrip(page,catalog=[],catalogUrl=null,line=null){
  const {url:u,html}=page,href=u.href;
- if(!html){const plan=buildPlan(href,line?{line,cabins:catalog}:null),gone=page.status===404||page.status===410;plan.not_found=gone;return {source_url:href,domain:u.hostname,title:plan.name||plan.provider,description:'',ship:plan.cruise?.ship||'',sailing_selection:sailingSelection(href),images:[],cabins:combineCabins(lineCabins(line,href),catalog),cabin_catalog_url:null,rooms:[],sections:{itinerary:[],excursion:[],dining:[],onboard:[]},section_details:{itinerary:[],excursion:[],dining:[],onboard:[]},itinerary_days:[],structured_data:[],plan,fetched_at:new Date().toISOString(),warning:line?'Details come from '+plan.provider+"'s public sailing data.":plan.provider+(gone?' says this page no longer exists.':' did not let us read this page.')+' Only details written in the link were used; add the rest by hand.'}}
+ if(!html){const plan=buildPlan(href,line?{line,cabins:catalog}:null),gone=page.status===404||page.status===410;plan.not_found=gone;return {source_url:href,domain:u.hostname,title:plan.name||plan.provider,description:'',ship:plan.cruise?.ship||'',sailing_selection:sailingSelection(href),images:[],cabins:combineCabins(lineCabins(line,href),catalog),cabin_catalog_url:null,rooms:[],sections:{itinerary:[],excursion:[],dining:[],onboard:[]},section_details:{itinerary:[],excursion:[],dining:[],onboard:[]},itinerary_days:[],structured_data:[],plan,fetched_at:new Date().toISOString(),warning:line?'Details come from '+plan.provider+"'s public ship and sailing data.":plan.provider+(gone?' says this page no longer exists.':' did not let us read this page.')+' Only details written in the link were used; add the rest by hand.'}}
  const title=meta(html,'og:title')||clean(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1])||u.hostname;
  const description=meta(html,'og:description')||meta(html,'description');
  const jsonld=structured(html),kind=linkKind(href);
  const shipHeading=clean(html.match(/<h[1-6]\b[^>]*>\s*Get to Know\s+([^<]+)<\/h[1-6]>/i)?.[1]);
  const ship=shipHeading||(title+' '+description).match(/(?:aboard|on board|ship[: ]+)([A-Za-z][A-Za-z0-9 &'\-]{3,65})/i)?.[1]?.trim()||'';
- const cabins=combineCabins(extractCabinSubtypes(html,href),catalog,extractRooms(html,href,'cabin')),rooms=extractRooms(html,href,'hotel'),images=urls(html,href,true),sections=lineExcursions(extractSections(html,href),line);
+ const cabins=line?.has_ship_rooms?[]:combineCabins(extractCabinSubtypes(html,href),catalog,extractRooms(html,href,'cabin')),rooms=extractRooms(html,href,'hotel'),images=urls(html,href,true),sections=lineExcursions(extractSections(html,href),line);
  const plan=buildPlan(href,{title,description,ship,images,cabins,hotelRooms:rooms,days:sections.itinerary_days,excursions:kind==='activity'?excursionCards(html,href):[],ld:jsonld,line,text:clean(html.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi,' '))});
  return {source_url:href,domain:u.hostname,title:title.slice(0,160),description:description.slice(0,600),ship:ship||plan.cruise?.ship||'',sailing_selection:sailingSelection(href),images,cabins:combineCabins(lineCabins(line,href),cabins),cabin_catalog_url:catalogUrl,rooms,...sections,structured_data:jsonld.slice(0,4),plan,fetched_at:new Date().toISOString(),warning:'Only information visible on the linked public page is extracted. Missing cabins, ports, dates or prices are not inferred.'}
 }
@@ -155,24 +155,33 @@ export async function onRequestPost({request}){try{
  const auth=await fetch('https://mgehamvbkugwctdcmqcp.supabase.co/auth/v1/user',{headers:{apikey:KEY,Authorization:'Bearer '+token}});if(!auth.ok)return Response.json({error:'Your session expired. Sign in again.'},{status:401});
  const body=await request.text();if(body.length>16000)throw Error('Link request too large.');
  const ask=JSON.parse(body);
- if(!Array.isArray(ask.urls)){if(typeof ask.url!=='string'||ask.url.length>3000)throw Error('Enter one travel link.');return Response.json(await readSource(ask.url))}
+ if(!Array.isArray(ask.urls)){if(typeof ask.url!=='string'||ask.url.length>3000)throw Error('Enter one travel link.');return Response.json(await readSource(ask.url,outgoing()))}
  const urls=[...new Set(ask.urls.map(x=>String(x).trim()).filter(Boolean))];
  if(!urls.length||urls.length>MAX_LINKS||urls.some(x=>x.length>3000))throw Error('Enter 1 to '+MAX_LINKS+' travel links.');
  // One bad link must not lose what the others returned.
- const results=await Promise.all(urls.map(url=>readSource(url).then(data=>({url,data}),e=>({url,error:e?.message||'Unable to read this link.'}))));
+ const web=outgoing();
+ const results=await Promise.all(urls.map(url=>readSource(url,web).then(data=>({url,data}),e=>({url,error:e?.message||'Unable to read this link.'}))));
  const plans=results.filter(x=>x.data).map(x=>x.data.plan);
  return Response.json({plans:!plans.length?[]:ask.combine===true?[mergePlans(plans)]:groupPlans(plans),sources:results.map(({url,data,error})=>({requested_url:url,source_url:data?.source_url||null,provider:data?.plan.provider||null,kind:data?.plan.kind||null,blocked:!!data?.plan.blocked,not_found:!!data?.plan.not_found,error:error||null,warning:data?.warning||null,fetched_at:data?.fetched_at||null}))})
 }catch(e){return Response.json({error:e?.message||'Unable to preview link.'},{status:400})}}
-// Six Carnival links stay under Cloudflare's limit of 50 outgoing requests per call.
 const MAX_LINKS=6;
-async function readSource(raw){
+// Cloudflare allows 50 outgoing requests per call and one went to the sign-in check. Links that need the same data share one request;
+// past the limit a request fails like a refusal, so its details end up in `missing` instead of losing the whole import.
+export function outgoing(limit=48){let used=0;const seen=new Map();return {
+ fetch(url,options){if(++used>limit)return Promise.reject(Error('Too many requests'));return fetch(url,options)},
+ once(key,load){if(!seen.has(key))seen.set(key,load());return seen.get(key)}
+}}
+async function readSource(raw,web){
  const start=safe(raw),controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),12000);
  try{
-  const getJson=async(url,body)=>{const r=await fetch(url,{method:body?'POST':'GET',redirect:'manual',signal:controller.signal,headers:{Accept:'application/json','User-Agent':'GetawayCrewPreview/1.0',...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});if(!r.ok||!r.headers.get('content-type')?.includes('json')){await r.body?.cancel().catch(()=>{});throw Error('No data')}return r.json()};
+  const getJson=(url,body)=>web.once(url+(body?JSON.stringify(body):''),async()=>{const r=await web.fetch(url,{method:body?'POST':'GET',redirect:'manual',signal:controller.signal,headers:{Accept:'application/json','User-Agent':'GetawayCrewPreview/1.0',...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});if(!r.ok||!r.headers.get('content-type')?.includes('json')){await r.body?.cancel().catch(()=>{});throw Error('No data')}return r.json()});
+  const getHtml=async url=>{const page=await readPage(new URL(url),controller.signal,web);if(!page.html)throw Error('No page');return page.html};
   const refused={url:start,html:null,status:0};
   // A slow or dropped connection is treated like a refusal, so the link's own details still come through.
   const catalogUrl=relatedCabinCatalog(start);
-  const [page,line,catalog]=await Promise.all([offLimits(start)?refused:readPage(start,controller.signal).catch(e=>{if(/not yet supported/.test(e?.message))throw e;return refused}),readCruiseLine(start,getJson),readCabinCatalog(catalogUrl,controller.signal)]);
+  // The ship page is only needed when the line's own room list didn't answer.
+  const lineRooms=readCruiseLine(start,getJson,getHtml).then(async line=>[line,line?.has_ship_rooms?[]:await readCabinCatalog(catalogUrl,controller.signal,web)]);
+  const [page,[line,catalog]]=await Promise.all([offLimits(start)?refused:readPage(start,controller.signal,web).catch(e=>{if(/not yet supported/.test(e?.message))throw e;return refused}),lineRooms]);
   // A refusal often redirects to a bare error page; the pasted link holds more.
   if(!page.html)page.url=start;
   return readTrip(page,catalog,catalog.length?catalogUrl:null,line)

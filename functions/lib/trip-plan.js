@@ -1,7 +1,7 @@
 // Turns a travel link, and whatever public HTML came back for it, into one trip plan.
 // Everything here is read from the link or the page. Nothing is guessed: what is absent goes in `missing`.
 
-import { completeness } from '../../shared/merge-plans.js';
+import { completeness, fillRoom } from '../../shared/merge-plans.js';
 
 const HOSTS = {
   cruise: ['royalcaribbean.com', 'carnival.com', 'ncl.com', 'princess.com', 'celebritycruises.com', 'msccruises.com', 'msccruisesusa.com', 'disneycruise.disney.go.com', 'virginvoyages.com', 'hollandamerica.com', 'cunard.com', 'vacationstogo.com', 'cruisecritic.com', 'cruiseline.com', 'cruisemapper.com'],
@@ -107,6 +107,13 @@ export function readLink(raw) {
       const ship = title(m[4].replace(/-[A-Z]{2}\d.*$/, ''));
       Object.assign(out, { name: m[1] + ' Night ' + title(m[2]), departure_port: title(m[3]), ship: royal ? ship + (/of the seas/i.test(ship) ? '' : ' of the Seas') : ship, nights: Number(m[1]) });
     }
+  }
+  if (onHost(host, 'ncl.com')) {
+    // Norwegian writes a sailing as one code: ENCORE7MIA… is Norwegian Encore, 7 nights, from Miami.
+    const code = u.pathname.match(/\/cruises\/([A-Z]+?)(\d{1,2})([A-Z]{3})[A-Z]*\/?$/i), page = u.pathname.match(/\/cruise-ships?\/((?:norwegian-[a-z]+)|pride-of-america)(?:\/|$)/i)?.[1];
+    const known = code && /^(?:aqua|aura|bliss|breakaway|dawn|encore|epic|escape|gem|getaway|jade|jewel|joy|luna|pearl|prima|sky|spirit|star|sun|viva)$/i.test(code[1]);
+    if (page) out.ship = title(page.toLowerCase()).replace(' Of ', ' of ');
+    if (known) Object.assign(out, { ship: 'Norwegian ' + title(code[1].toLowerCase()), nights: Number(code[2]), departure_port: { MIA: 'Miami', NYC: 'New York', SEA: 'Seattle', BOS: 'Boston', TPA: 'Tampa', MSY: 'New Orleans', PCV: 'Port Canaveral', HNL: 'Honolulu', BCN: 'Barcelona' }[code[3].toUpperCase()] || null, name: code[2] + ' Night Cruise on Norwegian ' + title(code[1].toLowerCase()) });
   }
   // Sites that refuse to be read often still spell the place, model or tour out in the address.
   const part = u.pathname.split('/').filter(Boolean).map(x => { try { return decodeURIComponent(x); } catch { return x; } });
@@ -236,11 +243,12 @@ export function buildPlan(url, page) {
     return { day: d.day, date: d.date || (start ? addDays(start, d.day - 1) : null), place: d.destination, arrive: departs ? null : clock(times[0]), depart: departs ? clock(times[0]) : clock(times[1]), images: d.images || [] };
   }) : ld.itinerary.map(d => ({ ...d, date: start ? addDays(start, d.day - 1) : null, arrive: null, depart: null, images: [] }));
 
-  const room = r => ({ category: r.category || null, name: r.cabin_name || r.name, description: r.description || null, capacity: r.capacity || null, sold_out: r.sold_out ?? null, price: r.price?.amount ? money(r.price.amount, r.price.currency, 'per_person') : r.price?.amount_cents ? r.price : null, images: r.images || [] });
+  const room = r => ({ category: r.category || null, name: r.cabin_name || r.name, description: r.description || null, capacity: r.capacity || null, sold_out: r.sold_out ?? null, price: r.price?.amount ? money(r.price.amount, r.price.currency, 'per_person') : r.price?.amount_cents ? r.price : null, images: r.images || [],
+    code: r.code || null, size_sqft: r.size_sqft || null, decks: r.decks || null, location: r.location || null, amenities: r.amenities || [], available: r.available ?? null, assigned: r.assigned ?? null, total: r.total || null, guest_fares: r.guest_fares || null, gratuities: r.gratuities || null });
   const rooms = (kind === 'cruise' ? [...(line?.rooms || []), ...(p.cabins || [])] : kind === 'stay' ? [...ld.rooms, ...(p.hotelRooms || [])] : []).map(room).reduce((all, r) => {
     const same = all.find(x => x.name.toLowerCase() === r.name.toLowerCase());
     if (!same) all.push(r);
-    else { same.description ||= r.description; same.price ||= same.sold_out ? null : r.price; if (!same.images.length) same.images = r.images; }
+    else { fillRoom(same, r); if (!same.price && r.price && !same.sold_out) Object.assign(same, { price: r.price, total: r.total, guest_fares: r.guest_fares }); }
     return all;
   }, []);
 
@@ -251,7 +259,7 @@ export function buildPlan(url, page) {
     end_time: ld.end_time || link.end_time || (kind === 'cruise' && lastDay ? itinerary.find(d => d.day === lastDay && d.arrive)?.arrive : null) || null,
     nights, guests: link.guests ?? null, capacity: ld.capacity || null,
     place: ld.place || line?.place || link.place || null, description: ld.description || text(p.description), images: [...new Set([...ld.images, ...(p.images || [])])].slice(0, 16),
-    price: p.price || ld.price || line?.price || null, deposit: labelled(p.text, /\bdeposit\b[^$.]{0,40}/i), final_payment_date: finalPayment(p.text), rooms, itinerary, excursions: line?.excursions?.length ? line.excursions : p.excursions?.length ? p.excursions : ld.excursions,
+    price: p.price || ld.price || line?.price || null, deposit: line?.deposit || labelled(p.text, /\bdeposit\b[^$.]{0,40}/i), final_payment_date: line?.final_payment_date || finalPayment(p.text), rooms, itinerary, excursions: line?.excursions?.length ? line.excursions : p.excursions?.length ? p.excursions : ld.excursions,
     cruise: kind === 'cruise' ? { ship: line?.ship || text(p.ship) || link.ship || null, departure_port: line?.departure_port || link.departure_port || itinerary[0]?.place || null, sailings: line?.sailings || [], excursion_ports: line?.excursion_ports || [], taxes_fees: line?.taxes_fees || labelled(p.text, /tax(?:es)?,?\s*(?:&|and)?\s*(?:port\s*)?(?:fees|expenses)[^$.]{0,60}/i) } : null,
     car: kind === 'car' ? { company: link.provider, model: link.model || ld.name || null, pickup: link.pickup || null, dropoff: null } : null,
     flight: kind === 'flight' ? { airline: ld.airline || (HOSTS.flight.some(d => onHost(new URL(url).hostname, d)) ? link.provider : null), legs: ld.legs.length ? ld.legs : link.legs || [] } : null

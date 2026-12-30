@@ -163,3 +163,56 @@ test('ship page slider: named rooms with photos; page headings are not rooms', a
   assert.deepEqual(rooms.map(r => [r.cabin_name, r.images.length, r.description]), [['Interior with Porthole Stateroom', 2, 'Two portholes.'], ['Interior stateroom', 1, '']]);
   assert.deepEqual(extractCabinSubtypes('<h2>INSIDE THIS SHIP</h2><p>Layers</p>', src, true), []);
 });
+
+test('Carnival: every named room gets its own price, total and per-guest fares', async () => {
+  const { carnivalRooms } = await import('../functions/lib/cruise-lines.js');
+  const offer = (code, name, price, room, guests, isGtee = false) => ({ code, name, isGtee, price, selfServiceDisplayPrice: room, guestsPrices: guests });
+  const list = (types, tax = 110.68) => ({ sailingCurrency: 'USD', taxesAndFeesPerPerson: tax, cabins: [{ guestPrices: [{ gratuity: 119 }], options: { stateroomTypes: types } }] });
+  const ship = { StateroomTypes: [['FNISHV', 'Terrazza Interior'], ['FNISSTP', 'Interior with Portholes'], ['FNSUSUL', 'Ocean Suite']].map(([StateRoomTypeCode, StateRoomTitle]) => ({ StateRoomTypeCode, StateRoomTitle, StateRoomDescription: '<p>Cozy</p>', StateRoomDescription2: '<ul><li>Safe</li></ul>', StateRoomImages: [{ Src: '/-/media/a.jpg' }, { Src: '//evil.example/b.jpg' }] })) };
+  const rooms = carnivalRooms(ship, [list([offer('FNIS', 'Interior', 379, 758, [268.32, 268.32], true), offer('FNISHV', 'Terrazza Interior', 619, 1238, [508.32, 508.32])]), null], new Set(['Suite']), { guests: 2, currency: 'USD' });
+  const by = name => rooms.find(r => r.name === name), terrazza = by('Terrazza Interior');
+  assert.deepEqual([terrazza.price.amount_cents, terrazza.price.taxes_included, terrazza.total.amount_cents, terrazza.guest_fares], [61900, true, 123800, [61900, 61900]]);
+  assert.deepEqual([terrazza.images, terrazza.amenities], [['https://www.carnival.com/-/media/a.jpg'], ['Safe']]);
+  assert.equal(by('Interior stateroom').assigned, true);
+  assert.deepEqual([by('Interior with Portholes').available, by('Interior with Portholes').price], [false, null]);
+  assert.equal(by('Ocean Suite').sold_out, true);
+  // Third and fourth guests pay less, and a total that doesn't add up is not called tax-included.
+  const four = carnivalRooms(null, [list([offer('FNIS', 'Interior', 292, 1168, [268.32, 268.32, 94.32, 94.32], true)])], new Set(), { guests: 4, currency: 'USD' })[0];
+  assert.deepEqual(four.guest_fares, [37900, 37900, 20500, 20500]);
+  const odd = carnivalRooms(null, [list([offer('FNIS', 'Interior', 379, 758, [379, 379], true)])], new Set(), { guests: 2, currency: 'USD' })[0];
+  assert.deepEqual([odd.price.taxes_included, odd.guest_fares], [null, null]);
+});
+
+test('Norwegian: ship rooms with size, sleeps and decks, no invented prices', async () => {
+  const { norwegianRooms, readCruiseLine, offLimits, sqft } = await import('../functions/lib/cruise-lines.js');
+  const label = t => `<div class="legend__label x"><p>${t}</p></div>`;
+  const html = `<div class="statelist__images"><img src="/adobe/dynamicmedia/deliver/a.webp?w=1&amp;q=2"></div><div class="statelist__title cmp-title"><h3>The Haven Owner&#39;s Suite</h3></div><div class="statelist__description"><p>Private.</p></div>${['Up to 8 Guests', '1607 - 2,100 Sq. Ft. Total', 'Aft Location', 'Deck 14', 'Category H2'].map(label).join('')}<div class="statelist__title"><h3>Solo Inside</h3></div>`;
+  const [suite, solo] = norwegianRooms(html);
+  assert.deepEqual([suite.name, suite.category, suite.capacity, suite.size_sqft, suite.location, suite.decks, suite.code, suite.price], ["The Haven Owner's Suite", 'Suite', 8, { min: 1607, max: 2100 }, 'Aft', '14', 'H2', null]);
+  assert.deepEqual(suite.images, ['https://www.ncl.com/adobe/dynamicmedia/deliver/a.webp?w=1&q=2']);
+  assert.deepEqual([solo.category, solo.images, solo.size_sqft], ['Interior', [], null]);
+  let asked;
+  const u = new URL('https://www.ncl.com/cruises/ENCORE7MIARTBBPIGECMIA'), line = await readCruiseLine(u, null, async x => { asked = x; return html; });
+  assert.equal(asked, 'https://www.ncl.com/cruise-ships/norwegian-encore/staterooms/options');
+  const p = readTrip({ url: u, html: null }, [], null, line).plan;
+  assert.deepEqual([p.cruise.ship, p.nights, p.cruise.departure_port, p.rooms[0].size_sqft.max], ['Norwegian Encore', 7, 'Miami', 2100]);
+  assert.ok(p.missing.includes('room_prices'));
+  assert.equal(offLimits(new URL('https://www.ncl.com/vacation-builder/planning/cruise-itinerary')), true);
+  assert.equal(offLimits(u), false);
+  assert.deepEqual(sqft('156 - 285 sq. ft. stateroom'), { min: 156, max: 285 });
+});
+
+test('merging links keeps a room total with the price it belongs to', async () => {
+  const { mergePlans } = await import('../shared/merge-plans.js');
+  const plan = room => ({ ...read(CARNIVAL, null), rooms: [{ category: 'Interior', name: 'Interior', description: null, capacity: null, sold_out: null, price: null, images: [], amenities: [], ...room }] });
+  const usd = amount_cents => ({ amount_cents, currency: 'USD', basis: 'per_person' });
+  const [r] = mergePlans([plan({ price: usd(40000) }), plan({ price: usd(39900), total: { amount_cents: 79800 }, guest_fares: [39900, 39900], size_sqft: { min: 150, max: 180 } })]).rooms;
+  assert.deepEqual([r.price.amount_cents, r.total, r.guest_fares, r.size_sqft], [40000, null, null, { min: 150, max: 180 }]);
+});
+
+test('outgoing requests stop at the limit and shared ones are sent once', async () => {
+  const { outgoing } = await import('../functions/api/cruise-preview.js'), web = outgoing(0);
+  await assert.rejects(web.fetch('https://x.test'), /Too many/);
+  let n = 0; const load = async () => ++n;
+  assert.deepEqual(await Promise.all([web.once('a', load), web.once('a', load)]), [1, 1]);
+});

@@ -11,6 +11,11 @@ const WANTED = {
 };
 const has = v => Array.isArray(v) ? v.length > 0 : v != null && v !== '';
 
+/** Add what a second description of the same room knows. Prices stay with whoever quoted them. */
+export function fillRoom(room, other) {
+  for (const f of ['description', 'capacity', 'images', 'code', 'size_sqft', 'decks', 'location', 'amenities', 'available', 'assigned', 'gratuities']) if (!has(room[f]) && has(other[f])) room[f] = structuredClone(other[f]);
+}
+
 /** Which details this kind of item needs, split into those present and those someone must add. */
 export function completeness(plan) {
   const value = f => f === 'room_prices' ? plan.rooms.filter(r => r.price) : f === 'flight_times' ? (plan.flight?.legs || []).filter(l => l.depart) : plan.cruise?.[f] ?? plan.car?.[f] ?? plan.flight?.[f] ?? plan[f];
@@ -106,13 +111,12 @@ export function mergePlans(plans) {
   for (const p of same) for (const r of p.rooms) {
     const twin = out.rooms.find(x => key(x.name) === key(r.name));
     if (!twin) { out.rooms.push({ ...structuredClone(r), source_url: p.source_url }); continue; }
-    twin.description ||= r.description; twin.capacity ||= r.capacity;
-    if (!twin.images.length) twin.images = r.images;
+    fillRoom(twin, r);
   }
   for (const r of out.rooms) {
-    const options = same.map(p => ({ value: p.rooms.find(x => key(x.name) === key(r.name))?.price, ...from(p) })).filter(o => o.value);
+    const quotes = same.map(p => ({ room: p.rooms.find(x => key(x.name) === key(r.name)), from: from(p) })).filter(q => q.room?.price), options = quotes.map(q => ({ value: q.room.price, ...q.from }));
     if (!options.length) continue;
-    r.price = options[0].value; r.source_url = options[0].source_url; if (r.sold_out) r.sold_out = false;
+    r.price = options[0].value; r.total = quotes[0].room.total || null; r.guest_fares = quotes[0].room.guest_fares || null; r.available = quotes[0].room.available ?? null; r.source_url = options[0].source_url; if (r.sold_out) r.sold_out = false;
     const distinct = options.filter((o, i) => options.findIndex(x => sameMoney(x.value, o.value)) === i);
     if (distinct.length > 1) conflicts.push({ field: 'rooms', item: r.name, label: r.name + ' price', value: r.price, options: distinct });
   }
