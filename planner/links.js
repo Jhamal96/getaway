@@ -58,8 +58,13 @@ const clock12=s=>{const m=/^(\d{1,2}):(\d{2})/.exec(s||'');return m?(m[1]%12||12
 const portName=s=>String(s||'').replace(/[®™]/g,'').replace(/^RelaxAway,?\s*/i,'').trim();
 function fromPlan(p,url,at){
   const ID={Interior:'in',Oceanview:'ov',Balcony:'ba',Suite:'su'},each=x=>x?.basis==='per_person'&&x.currency==='USD'?x.amount_cents:null;
+  // One plain offer per type fills the four standard rooms. Every other named room is offered separately.
+  const all=p.kind==='cruise'?p.rooms||[]:[],plain=r=>ID[r.category]&&(r.assigned===true||/^\w+ stateroom$/i.test(r.name||'')),base=all.filter((r,i)=>plain(r)&&all.findIndex(x=>plain(x)&&x.category===r.category)===i);
+  const priced=all.some(r=>r.price),taxed=all.filter(r=>r.price).map(r=>r.price.taxes_included),range=x=>x?.min?(x.max&&x.max!==x.min?x.min+' to '+x.max:x.min)+' sq ft':'';
   return{url,at,refused:!!p.blocked,kind:p.kind,provider:p.provider||'',name:p.cruise?.ship||p.name||'',place:p.place||'',from:portName(p.cruise?.departure_port).replace(/,\s*[A-Z]{2}$/,''),price:p.kind!=='cruise'&&p.price?.currency==='USD'?{amount:p.price.amount_cents,basis:p.price.basis||(p.kind==='activity'||p.kind==='flight'?'per_person':'total')}:null,start:p.start_date||'',end:p.end_date||'',startTime:clock12(p.start_time),
-    rooms:(p.kind==='cruise'?p.rooms:[]).filter(r=>ID[r.category]&&(r.price||r.sold_out)).map(r=>({id:ID[r.category],price:each(r.price),soldOut:!!r.sold_out})),
+    rooms:base.filter(r=>r.price||r.sold_out).map(r=>({id:ID[r.category],price:each(r.price),soldOut:!!r.sold_out})),
+    more:all.filter(r=>!base.includes(r)&&r.name&&r.sold_out!==true&&(!priced||r.price)).map(r=>({id:('n_'+r.name.toLowerCase().replace(/[^a-z0-9]+/g,'_')).slice(0,40),name:r.name+(base.some(b=>b.assigned&&b.category===r.category)&&/^(interior|ocean ?view|balcony|suite)$/i.test(r.name)?', you choose the cabin':''),type:r.category==='Oceanview'?'Ocean view':r.category||'Other rooms',price:each(r.price),about:[range(r.size_sqft),+r.capacity&&'sleeps '+ +r.capacity].filter(Boolean).join(', ').replace(/^s/,'S')})).filter((r,i,a)=>a.findIndex(x=>x.id===r.id)===i),
+    taxed:!!taxed.length&&taxed.every(x=>x===true),due:p.final_payment_date||'',tips:each(all.find(r=>r.gratuities)?.gratuities),deposit:p.kind==='cruise'&&p.deposit?.currency==='USD'?p.deposit.amount_cents:null,
     days:(p.itinerary||[]).filter(d=>d.date).map(d=>/\bat sea\b/i.test(d.place)?{date:d.date,place:'',note:'At sea',arrive:'',depart:''}:{date:d.date,place:portName(d.place),note:'',arrive:clock12(d.arrive),depart:clock12(d.depart)}),
     exc:(p.excursions||[]).map(e=>({name:portName(e.name),port:portName(e.port),date:e.date||'',dur:e.duration||'',price:each(e.price),url:e.url||''})),
     totals:Object.fromEntries((p.cruise?.excursion_ports||[]).map(x=>[portName(x.port),x.total]))}}
