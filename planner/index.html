@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Getaway trip planner</title>
+<meta name="claude:search" content="Working preview of a group trip planner that starts empty. The organizer adds trips, people, a cruise, rental, car or flight, friends pick a room and say they are in, and each person sees an itemized receipt of their share. Saves trips with the page. Has a trip dashboard, route map, day by day plan and a list of changes to approve. Similar to a trip budget splitter or itinerary app.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Mona+Sans:wdth,wght@75..125,200..900&display=swap">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header id="bar">
+  <b>Getaway preview</b>
+  <label for="viewer"><span>Viewing as</span><select id="viewer"></select></label>
+  <div class="sizes" role="group" aria-label="Screen size"></div>
+  <claude-comment></claude-comment>
+  <button id="signOut">Sign out</button>
+  <button id="queueBtn" data-a="queue"></button>
+</header>
+<div id="gate" hidden><form><h1>Getaway</h1><p>Sign in with your Getaway account to open your trips.</p><label class="fld"><span>Email</span><input name="email" type="email" autocomplete="username" required></label><label class="fld"><span>Password</span><input name="password" type="password" autocomplete="current-password" required></label><button class="btn sunny wide">Sign in</button><p id="gateMsg" role="status">Loading</p></form></div>
+<div id="stage"><div id="frame"><div class="app" id="app">
+  <main id="main" tabindex="-1"></main>
+  <nav id="nav" aria-label="Main"></nav>
+  <div id="scrim" data-a="close"></div>
+  <section id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" tabindex="-1" inert></section>
+  <div id="toast" role="status"></div>
+</div></div></div>
+<script src="site.js"></script>
+<script src="icons.js"></script>
+<script src="data.js"></script>
+<script src="calc.js"></script>
+<script src="map.js"></script>
+<script src="links.js"></script>
+<script src="store.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
