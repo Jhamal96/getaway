@@ -51,7 +51,7 @@ function carnivalPrices(s, sailing, ship, meta, get) {
   return get(CARNIVAL + '/booking-api/api/v1.0/book', {
     sailingId: Number(sailing.sailingId), sailDate: s.date, durationDays: Number(s.days), shipCode: ship, currencyCode: s.currency, currentCabinIndex: 0, sortMetasByAscPrice: false,
     cabins: [{ qualifiers: { numberOfGuests: s.guests, countryOfResidency: 'US', isMilitary: s.military, isSenior: s.senior, isPastGuest: s.pastGuest }, metaCode: meta }]
-  }).catch(() => null);
+  }).catch(e => e?.status === 409 ? { none_left: meta } : null);
 }
 /** Every named room on the ship, with this sailing's price where Carnival offers it. */
 export function carnivalRooms(ship, lists, soldOut, s) {
@@ -60,13 +60,17 @@ export function carnivalRooms(ship, lists, soldOut, s) {
     const cabin = list.cabins?.[0], tax = list.taxesAndFeesPerPerson, currency = list.sailingCurrency || s.currency;
     for (const t of cabin?.options?.stateroomTypes || []) {
       if (!CATEGORY[code(t).slice(0, 2)] || !(t.price > 0) || rooms.some(r => r.code === t.code)) continue;
+      const cents = v => Number.isFinite(v) && v > 0 ? Math.round(v * 100) : null, detail = t.rate?.priceDetails, guests = detail?.guestPrices || [];
       const each = Array.isArray(t.guestsPrices) && Number.isFinite(tax) ? t.guestsPrices.map(p => Math.round((p + tax) * 100)) : [];
       // Taxes are inside the advertised price only when fare plus taxes adds up to the room's total.
       const total = Math.round(t.selfServiceDisplayPrice * 100), adds = each.length === s.guests && Math.abs(each.reduce((a, b) => a + b, 0) - total) <= s.guests;
       rooms.push({
         code: t.code, category: CATEGORY[code(t).slice(0, 2)], name: t.isGtee ? CATEGORY[code(t).slice(0, 2)] + ' stateroom' : strip(t.name), description: strip(t.description) || null, sold_out: false, available: true, assigned: !!t.isGtee,
         price: fare(t.price, currency, adds ? true : null, s.guests), total: total > 0 ? { amount_cents: total, currency, guests: s.guests } : null, guest_fares: adds ? each : null,
-        gratuities: money(cabin.guestPrices?.[0]?.gratuity, currency, 'per_person'), images: picture(t.image?.src)
+        // Fare plus taxes_fees is what each guest pays; gratuity and insurance are optional extras Carnival prices for this room.
+        guest_costs: adds ? each.map((sum, i) => ({ fare: sum - Math.round(tax * 100), taxes_fees: Math.round(tax * 100), gratuity: cents(guests[i]?.gratuity), insurance: cents(guests[i]?.insurance) })) : null,
+        gratuities: money(guests[0]?.gratuity, currency, 'per_person'), insurance: money(guests[0]?.insurance, currency, 'per_person'),
+        deposit: detail?.deposit > 0 ? { ...money(detail.deposit, currency, 'total'), occupancy: s.guests } : null, images: picture(t.image?.src)
       });
     }
   }
@@ -118,15 +122,17 @@ async function carnival(u, get) {
     Promise.all(code && /^\d+$/.test(sailing?.sailingId || '') ? open.map(([, [, meta]]) => carnivalPrices(s, sailing, code, meta, get)) : []),
     Promise.all(ports.map(d => get(CARNIVAL + '/shop/plp/search/' + portSlug(d.port) + '?rootCategoryCode=shoreex').catch(() => null)))
   ]);
+  // The booking step answers 409 when a room type has nothing left for this many guests, even if the search still shows a fare.
+  for (const r of out.rooms) if (prices.some(p => p?.none_left === METAS[r.category.toLowerCase()][1])) Object.assign(r, { sold_out: true, price: null });
   const named = carnivalRooms(ship, prices, new Set(out.rooms.filter(r => r.sold_out).map(r => r.category)), s);
   for (const r of out.rooms) {
     const meta = ship?.Metas?.find(m => m.MetaCode === Object.values(METAS).find(([label]) => label === r.category)[1]);
     const exact = named.find(x => x.assigned && x.category === r.category);
     r.available = !r.sold_out;
     if (exact) Object.assign(r, exact);
-    // Some types have no "room will be assigned" offer; their lowest fare is the cheapest named room's.
-    const cheapest = !exact && r.price && named.find(x => x.category === r.category && x.price?.amount_cents === r.price.amount_cents);
-    if (cheapest) for (const f of ['price', 'total', 'guest_fares', 'gratuities']) r[f] = cheapest[f];
+    // Some types have no "room will be assigned" offer; their lowest fare is the cheapest named room's (the search rounds it to a dollar).
+    const cheapest = !exact && r.price && named.find(x => x.category === r.category && x.price && Math.abs(x.price.amount_cents - r.price.amount_cents) < 100);
+    if (cheapest) for (const f of ['price', 'total', 'guest_fares', 'guest_costs', 'gratuities', 'insurance', 'deposit']) r[f] = cheapest[f];
     r.description = strip(meta?.LongDescription) || r.description;
     // "NC-4" in a cabin group's name is how many that cabin holds; its bed list matches. This is the most any room of the type holds.
     r.capacity = Math.max(0, ...(meta?.CabinGroups || []).map(g => Number(g.Name?.match(/\bNC-(\d)\b/)?.[1]) || 0)) || null;
@@ -134,7 +140,7 @@ async function carnival(u, get) {
   }
   out.rooms.push(...named.filter(x => !out.rooms.some(r => r.name === x.name)));
   out.has_ship_rooms = !!ship?.StateroomTypes?.length;
-  const quote = prices.find(Boolean), cabin = quote?.cabins?.[0];
+  const quote = prices.find(p => p?.cabins), cabin = quote?.cabins?.[0];
   out.taxes_fees ||= money(quote?.taxesAndFeesPerPerson, quote?.sailingCurrency, 'per_person');
   if (cabin?.paymentAndDeposit?.deposit) out.deposit = { ...money(cabin.paymentAndDeposit.deposit, quote.sailingCurrency, 'total'), occupancy: s.guests };
   out.final_payment_date = isoDate(cabin?.paymentAndDeposit?.finalPaymentDate);
@@ -154,10 +160,23 @@ export function royalSailing(u) {
   const code = (u.searchParams.get('packageCode') || u.pathname.match(/-([A-Z]{2}\d{2}[A-Z0-9]{3,5})(?:-\d+)?\/?$/)?.[1] || '').toUpperCase();
   return /^[A-Z]{2}\d{2}[A-Z0-9]{3,5}$/.test(code) ? { code, date: isoDate(u.searchParams.get('sailDate')) } : null;
 }
-async function royal(u, get) {
+// Royal Caribbean and Norwegian publish one daily gratuity for suites and one for every other room.
+const pageText = html => strip(String(html).replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, ' '));
+export function dailyGratuity(html, line) {
+  const t = pageText(html), usd = '\\$\\s?(\\d{1,3}(?:\\.\\d{2})?) USD ';
+  const [suite, other] = line === 'royal'
+    ? [new RegExp(usd + 'per guest, per day will be applied to guests sailing on any suite'), new RegExp(usd + 'per guest, per day will be applied to guests sailing on all other')]
+    : [new RegExp(usd + 'per person per day for The Haven and Suites'), new RegExp(usd + 'per person per day for Club Balcony Suite and below')];
+  const [a, b] = [t.match(suite), t.match(other)];
+  return a && b ? { suite: +a[1], other: +b[1] } : null;
+}
+const addGratuity = (rooms, rates, nights) => { if (rates && nights > 0) for (const r of rooms) r.gratuities = money((r.category === 'Suite' && !/club balcony/i.test(r.name) ? rates.suite : rates.other) * nights, 'USD', 'per_person'); };
+
+async function royal(u, get, getHtml) {
   const s = royalSailing(u);
   if (!s) return null;
   const filters = 'ship:' + s.code.slice(0, 2) + (s.date ? '|startDate:' + s.date + '~' + s.date : '');
+  const tips = Promise.resolve(getHtml?.('https://www.royalcaribbean.com/faq/questions/onboard-service-gratuity-expense')).then(h => h && dailyGratuity(h, 'royal')).catch(() => null);
   const data = await get('https://www.royalcaribbean.com/cruises/graph', { operationName: 'cruiseSearch_Cruises', variables: { filters, sort: { by: 'RECOMMENDED' }, pagination: { count: 50, skip: 0 } }, query: ROYAL_QUERY });
   const cruise = data?.data?.cruiseSearch?.results?.cruises?.find(c => c.masterSailing?.itinerary?.code === s.code);
   if (!cruise) return null;
@@ -168,7 +187,7 @@ async function royal(u, get) {
     const all = [c?.amenities].flat().filter(x => typeof x === 'string').map(strip).filter(Boolean);
     return { capacity: c?.maxCapacity > 0 ? c.maxCapacity : null, size_sqft: sqft(all.join(' ')), amenities: all.slice(0, 16), images: (c?.media?.images || []).map(x => x?.path).filter(x => /^\/content\/dam\//.test(x || '')).map(x => 'https://www.royalcaribbean.com' + x).slice(0, 6) };
   };
-  return {
+  const out = {
     name: strip(it.name), ship: strip(it.ship?.name), departure_port: [it.departurePort?.name, it.departurePort?.region].filter(Boolean).join(', ') || null,
     start_date: sailing ? isoDate(sailing.startDate) : null, end_date: sailing ? isoDate(sailing.endDate) : null,
     rooms: sailing ? (sailing.stateroomClassPricing || []).filter(r => r.stateroomClass?.name).map(r => ({ category: label(r.stateroomClass.name), name: label(r.stateroomClass.name) + ' stateroom', description: null, sold_out: !r.price?.value, available: !!r.price?.value, price: price(sailing, r.price), ...about(r.stateroomClass.content) })) : [],
@@ -177,6 +196,8 @@ async function royal(u, get) {
     days: (it.days || []).flatMap(d => (d.ports || []).slice(0, 1).map(p => ({ day: d.number, date: null, place: d.type === 'CRUISING' ? 'Day at sea' : [p.port?.name, p.port?.region].filter(Boolean).join(', '), arrive: clock(p.arrivalTime), depart: clock(p.departureTime) }))),
     excursions: [], excursion_ports: []
   };
+  if (sailing) addGratuity(out.rooms, await tips, Math.round((Date.parse(out.end_date) - Date.parse(out.start_date)) / 864e5));
+  return out;
 }
 
 /** "156 - 285 sq. ft." → {min, max} */
@@ -205,9 +226,12 @@ export function norwegianRooms(html) {
   return out;
 }
 async function norwegian(u, get, getHtml) {
-  const ship = readLink(u.href).ship;
+  const { ship, nights } = readLink(u.href);
   if (!ship) return null;
-  const rooms = norwegianRooms(await getHtml('https://www.ncl.com/cruise-ships/' + ship.toLowerCase().replace(/ /g, '-') + '/staterooms/options'));
+  const [html, faq] = await Promise.all([getHtml('https://www.ncl.com/cruise-ships/' + ship.toLowerCase().replace(/ /g, '-') + '/staterooms/options'), nights ? getHtml('https://www.ncl.com/faq/what-is-ncl-onboard-service-charge').catch(() => null) : null]);
+  const rooms = norwegianRooms(html);
+  // Hawaii sailings add a tax to the service charge, so that ship's is left for someone to type in.
+  if (faq && !/america/i.test(ship)) addGratuity(rooms, dailyGratuity(faq, 'norwegian'), nights);
   return rooms.length ? { ship, rooms, days: [], sailings: [], excursions: [], excursion_ports: [], has_ship_rooms: true } : null;
 }
 
@@ -219,7 +243,7 @@ export async function readCruiseLine(u, get, getHtml) {
   try {
     if (/(^|\.)carnival\.com$/i.test(u.hostname)) return await carnival(u, get);
     if (/(^|\.)ncl\.com$/i.test(u.hostname)) return await norwegian(u, get, getHtml);
-    if (/(^|\.)royalcaribbean\.com$/i.test(u.hostname)) return await royal(u, get);
+    if (/(^|\.)royalcaribbean\.com$/i.test(u.hostname)) return await royal(u, get, getHtml);
   } catch { /* fares are extra: the page itself is still read */ }
   return null;
 }

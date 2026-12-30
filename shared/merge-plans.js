@@ -116,7 +116,7 @@ export function mergePlans(plans) {
   for (const r of out.rooms) {
     const quotes = same.map(p => ({ room: p.rooms.find(x => key(x.name) === key(r.name)), from: from(p) })).filter(q => q.room?.price), options = quotes.map(q => ({ value: q.room.price, ...q.from }));
     if (!options.length) continue;
-    r.price = options[0].value; r.total = quotes[0].room.total || null; r.guest_fares = quotes[0].room.guest_fares || null; r.available = quotes[0].room.available ?? null; r.source_url = options[0].source_url; if (r.sold_out) r.sold_out = false;
+    r.price = options[0].value; for (const f of ['total', 'guest_fares', 'guest_costs', 'insurance', 'deposit']) r[f] = quotes[0].room[f] || null; r.available = quotes[0].room.available ?? null; r.source_url = options[0].source_url; if (r.sold_out) r.sold_out = false;
     const distinct = options.filter((o, i) => options.findIndex(x => sameMoney(x.value, o.value)) === i);
     if (distinct.length > 1) conflicts.push({ field: 'rooms', item: r.name, label: r.name + ' price', value: r.price, options: distinct });
   }
