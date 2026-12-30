@@ -71,3 +71,28 @@ test('endpoint: refusal and bot check become a partial plan, unknown hosts are r
     assert.equal((await call(CARNIVAL, () => new Response('', { status: 302, headers: { location: 'https://evil.example/' } })))[0], 400);
   } finally { globalThis.fetch = real; }
 });
+
+test('cruise line data fills dated fares and excursions; a refused page still works', async () => {
+  const { readCruiseLine, offLimits, portSlug } = await import('../functions/lib/cruise-lines.js');
+  const get = async url => url.includes('/plp/search/') ? { productCategorySearchPageData: { pagination: { totalNumberOfResults: 1 }, results: [{ name: 'Reef', url: '/shore-excursions/nassau/reef-1', price: { value: 50, currencyIso: 'USD' }, shoreExData: { durationAmount: 5, durationType: 'H', childBasePriceData: { value: 40, currencyIso: 'USD' } } }] } } : {
+    taxesIncludedUSEnabled: true, itineraries: [{ code: 'CBW', itineraryTitle: '7-Day Eastern Caribbean', shipName: 'Carnival Celebration', departurePortName: 'Miami, FL',
+      leadSailing: { departureDate: '2027-03-07T00:00:00.000Z', schedule: [{ day: 1, date: '2027-03-07T00:00:00', port: 'Miami', depart: '2027-03-07T15:30:00' }, { day: 2, date: '2027-03-08T00:00:00', port: 'Nassau', arrive: '2027-03-08T08:00:00', depart: '2027-03-08T17:00:00' }, { day: 7, port: 'Ship Meetups' }] },
+      sailings: [{ departureDate: '2027-03-07T00:00:00.000Z', arrivalDate: '2027-03-14T00:00:00.000Z', lowestPrice: 560, rooms: { interior: { price: 560, priceCurrency: 'USD' }, suite: { price: 900, priceCurrency: 'USD', soldOut: true } } }] }] };
+  const u = new URL(CARNIVAL), line = await readCruiseLine(u, get), p = readTrip({ url: u, html: null }, [], null, line).plan;
+  assert.equal(p.blocked, false); assert.deepEqual(p.missing, []);
+  assert.deepEqual([p.rooms[0].price.amount_cents, p.rooms[0].price.occupancy, p.rooms[0].price.taxes_included], [56000, 2, true]);
+  assert.equal(p.rooms[1].sold_out, true); assert.equal(p.rooms[1].price, null);
+  assert.deepEqual([p.excursions[0].port, p.excursions[0].date, p.excursions[0].child_price.amount_cents], ['Nassau', '2027-03-08', 4000]);
+  const undated = await readCruiseLine(new URL(CARNIVAL.replace('&sailDate=03072027', '')), get);
+  assert.deepEqual([undated.start_date, undated.rooms.length, undated.sailings.length], [null, 0, 1]);
+  assert.equal(await readCruiseLine(u, async () => { throw Error('403'); }), null);
+  assert.equal(portSlug('RelaxAway, Half Moon Cay™'), 'half-moon-cay');
+  assert.equal(offLimits(new URL('https://www.royalcaribbean.com/room-selection/type')), true);
+  assert.equal(offLimits(new URL('https://www.royalcaribbean.com/itinerary/x')), false);
+});
+
+test('ship page tiles give stateroom descriptions and photos', async () => {
+  const { shipStaterooms } = await import('../functions/api/cruise-preview.js');
+  const [room] = shipStaterooms(`<article><figure style="background-image: url('/-/media/interior.jpg');"></figure><h3>Interior Staterooms</h3><p class="tile__description">A cozy room<sup>&reg;</sup>, fully d&eacute;cor</p></article><article><h3>Deck Plans</h3><p class="description">x</p></article>`, 'https://www.carnival.com/cruise-ships/x');
+  assert.deepEqual([room.cabin_name, room.description, room.image_url], ['Interior stateroom', 'A cozy room®, fully décor', 'https://www.carnival.com/-/media/interior.jpg']);
+});

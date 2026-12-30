@@ -60,7 +60,7 @@ export function clock(value) {
 }
 export function money(amount, currency, basis = null) {
   const n = typeof amount === 'number' ? amount : Number(String(amount ?? '').replace(/[^\d.]/g, ''));
-  return Number.isFinite(n) && n > 0 && n < 1e7 ? { amount_cents: Math.round(n * 100), currency: /^[A-Z]{3}$/.test(currency || '') ? currency : 'USD', basis, occupancy: null } : null;
+  return Number.isFinite(n) && n > 0 && n < 1e7 ? { amount_cents: Math.round(n * 100), currency: /^[A-Z]{3}$/.test(currency || '') ? currency : 'USD', basis, occupancy: null, taxes_included: null } : null;
 }
 export function priceText(text) {
   const m = String(text || '').match(/(?:US)?\$\s*(\d[\d,]*(?:\.\d{2})?)/);
@@ -196,7 +196,7 @@ const WANTED = {
   stay: ['name', 'place', 'start_date', 'end_date', 'guests', 'price'],
   car: ['company', 'model', 'pickup', 'dropoff', 'start_date', 'end_date', 'price'],
   flight: ['airline', 'legs', 'flight_times', 'start_date', 'end_date', 'price'],
-  activity: ['name', 'start_date', 'price'],
+  activity: ['name', 'start_date', 'excursions', 'price'],
   other: ['name', 'start_date', 'end_date', 'price']
 };
 const has = v => Array.isArray(v) ? v.length > 0 : v != null && v !== '';
@@ -207,9 +207,10 @@ const has = v => Array.isArray(v) ? v.length > 0 : v != null && v !== '';
  */
 export function buildPlan(url, page) {
   const link = readLink(url), p = page || {}, ld = readLd(p.ld || []);
-  const kind = link.kind;
-  let start = link.start_date || ld.start_date || null, end = link.end_date || ld.end_date || null;
-  const days = p.days || [];
+  const kind = link.kind, line = p.line || null;
+  let start = link.start_date || ld.start_date || line?.start_date || null, end = line?.end_date || link.end_date || ld.end_date || null;
+  // The line's own schedule wins over days read from the page text, but keeps the page's photos.
+  const days = line?.days?.length ? line.days.map(d => ({ ...d, destination: d.place, images: (p.days || []).find(x => x.day === d.day)?.images || [] })) : p.days || [];
   const lastDay = days.length ? Math.max(...days.map(d => d.day)) : 0;
   // A published day-by-day list is firmer than the "7-days" in a link.
   let nights = lastDay > 1 ? lastDay - 1 : link.nights ?? null;
@@ -219,28 +220,37 @@ export function buildPlan(url, page) {
 
   const itinerary = days.length ? days.map(d => {
     const times = (d.time || '').match(/\d{1,2}:\d{2}\s*(?:AM|PM)/gi) || [];
+    if (line?.days?.length) return { day: d.day, date: d.date || (start ? addDays(start, d.day - 1) : null), place: d.place, arrive: d.arrive, depart: d.depart, images: d.images };
     const departs = /departs?/i.test(d.time || '');
     return { day: d.day, date: d.date || (start ? addDays(start, d.day - 1) : null), place: d.destination, arrive: departs ? null : clock(times[0]), depart: departs ? clock(times[0]) : clock(times[1]), images: d.images || [] };
   }) : ld.itinerary.map(d => ({ ...d, date: start ? addDays(start, d.day - 1) : null, arrive: null, depart: null, images: [] }));
 
-  const room = r => ({ category: r.category || null, name: r.cabin_name || r.name, description: r.description || null, capacity: r.capacity || null, price: r.price?.amount ? money(r.price.amount, r.price.currency, 'per_person') : r.price?.amount_cents ? r.price : null, images: r.images || [] });
-  const rooms = (kind === 'cruise' ? p.cabins || [] : kind === 'stay' ? [...ld.rooms, ...(p.hotelRooms || [])] : []).map(room).filter((r, i, all) => all.findIndex(x => x.name.toLowerCase() === r.name.toLowerCase()) === i);
+  const room = r => ({ category: r.category || null, name: r.cabin_name || r.name, description: r.description || null, capacity: r.capacity || null, sold_out: r.sold_out ?? null, price: r.price?.amount ? money(r.price.amount, r.price.currency, 'per_person') : r.price?.amount_cents ? r.price : null, images: r.images || [] });
+  const rooms = (kind === 'cruise' ? [...(line?.rooms || []), ...(p.cabins || [])] : kind === 'stay' ? [...ld.rooms, ...(p.hotelRooms || [])] : []).map(room).reduce((all, r) => {
+    const same = all.find(x => x.name.toLowerCase() === r.name.toLowerCase());
+    if (!same) all.push(r);
+    else { same.description ||= r.description; same.price ||= same.sold_out ? null : r.price; if (!same.images.length) same.images = r.images; }
+    return all;
+  }, []);
 
   const plan = {
-    kind, name: ld.name || (link.name && kind === 'cruise' ? link.name : text(p.title)) || link.name || null, provider: link.provider, source_url: url,
+    kind, name: ld.name || line?.name || (link.name && kind === 'cruise' ? link.name : text(p.title)) || link.name || null, provider: link.provider, source_url: url,
     start_date: start, end_date: end,
     start_time: ld.start_time || (kind === 'cruise' ? itinerary.find(d => d.day === 1)?.depart : null) || null,
     end_time: ld.end_time || (kind === 'cruise' && lastDay ? itinerary.find(d => d.day === lastDay && d.arrive)?.arrive : null) || null,
     nights, guests: link.guests ?? null, capacity: ld.capacity || null,
-    place: ld.place || null, description: ld.description || text(p.description), images: [...new Set([...ld.images, ...(p.images || [])])].slice(0, 16),
-    price: p.price || ld.price || null, deposit: labelled(p.text, /\bdeposit\b[^$.]{0,40}/i), final_payment_date: finalPayment(p.text), rooms, itinerary, excursions: p.excursions?.length ? p.excursions : ld.excursions,
-    cruise: kind === 'cruise' ? { ship: text(p.ship) || link.ship || null, departure_port: link.departure_port || itinerary[0]?.place || null, taxes_fees: labelled(p.text, /tax(?:es)?,?\s*(?:&|and)?\s*(?:port\s*)?(?:fees|expenses)[^$.]{0,60}/i) } : null,
+    place: ld.place || line?.place || null, description: ld.description || text(p.description), images: [...new Set([...ld.images, ...(p.images || [])])].slice(0, 16),
+    price: p.price || ld.price || line?.price || null, deposit: labelled(p.text, /\bdeposit\b[^$.]{0,40}/i), final_payment_date: finalPayment(p.text), rooms, itinerary, excursions: line?.excursions?.length ? line.excursions : p.excursions?.length ? p.excursions : ld.excursions,
+    cruise: kind === 'cruise' ? { ship: line?.ship || text(p.ship) || link.ship || null, departure_port: line?.departure_port || link.departure_port || itinerary[0]?.place || null, sailings: line?.sailings || [], excursion_ports: line?.excursion_ports || [], taxes_fees: line?.taxes_fees || labelled(p.text, /tax(?:es)?,?\s*(?:&|and)?\s*(?:port\s*)?(?:fees|expenses)[^$.]{0,60}/i) } : null,
     car: kind === 'car' ? { company: link.provider, model: ld.name || null, pickup: null, dropoff: null } : null,
     flight: kind === 'flight' ? { airline: ld.airline || (HOSTS.flight.some(d => onHost(new URL(url).hostname, d)) ? link.provider : null), legs: ld.legs.length ? ld.legs : link.legs || [] } : null
   };
   const value = f => f === 'room_prices' ? plan.rooms.filter(r => r.price) : f === 'flight_times' ? (plan.flight?.legs || []).filter(l => l.depart) : plan.cruise?.[f] ?? plan.car?.[f] ?? plan.flight?.[f] ?? plan[f];
-  plan.found = WANTED[kind].filter(f => has(value(f)));
-  plan.missing = WANTED[kind].filter(f => !has(value(f)));
+  // A port's list prices each outing, so there is no single price to ask for.
+  if (kind === 'activity' && !plan.price && plan.excursions.length === 1) plan.price = plan.excursions[0].price;
+  const wanted = kind === 'activity' ? WANTED.activity.filter(f => f !== (plan.excursions.length > 1 ? 'price' : 'excursions')) : WANTED[kind];
+  plan.found = wanted.filter(f => has(value(f)));
+  plan.missing = wanted.filter(f => !has(value(f)));
   plan.blocked = !page;
   return plan;
 }
