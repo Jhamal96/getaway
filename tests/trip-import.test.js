@@ -234,3 +234,16 @@ test('fare, taxes, gratuity and insurance come apart and add back up to the room
   assert.deepEqual(dailyGratuity('<li>$25.00 USD per person per day for The Haven and Suites;</li><li>$20.00 USD per person per day for Club Balcony Suite and below;</li>', 'norwegian'), { suite: 25, other: 20 });
   assert.equal(dailyGratuity('<p>Gratuities vary.</p>', 'royal'), null);
 });
+
+test('Carnival excursions: every page is read, repeats dropped, full description kept', async () => {
+  const { carnivalOutings, readCruiseLine, lines } = await import('../functions/lib/cruise-lines.js');
+  const item = n => ({ name: 'Tour ' + n, url: '/shore-excursions/nassau/tour-' + n, summary: 'Short.', description: '<p><strong>Fun:</strong> Sun &amp; sand.<br />\n<br />\n<strong>What’s Included:</strong></p>\n<ul>\n\t<li>Lunch.</li>\n\t<li>Wi-Fi.</li>\n</ul>\n', shoreExData: { portData: { name: 'Nassau' } } });
+  const pages = [[1, 2], [2, 3], [4]];
+  const get = async url => { const n = Number(new URL(url).searchParams.get('page')); if (n === 2) throw Error('x'); return { productCategorySearchPageData: { pagination: { numberOfPages: 3, totalNumberOfResults: 4 }, results: pages[n].map(item) } }; };
+  const list = await carnivalOutings('nassau', get);
+  assert.deepEqual([list.results.map(r => r.name), list.total], [['Tour 1', 'Tour 2', 'Tour 3'], 4]);
+  const one = await readCruiseLine(new URL('https://www.carnival.com/shore-excursions/nassau/tour-3'), get);
+  assert.deepEqual([one.name, one.excursions.length, one.excursions[0].description], ['Tour 3', 1, 'Short.']);
+  assert.equal(one.excursions[0].details, 'Fun: Sun & sand.\n\nWhat’s Included:\n- Lunch.\n- Wi-Fi.');
+  assert.equal(lines(''), '');
+});
