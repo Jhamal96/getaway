@@ -106,10 +106,29 @@ export function readLink(raw) {
       Object.assign(out, { name: m[1] + ' Night ' + title(m[2]), departure_port: title(m[3]), ship: royal ? ship + (/of the seas/i.test(ship) ? '' : ' of the Seas') : ship, nights: Number(m[1]) });
     }
   }
+  // Sites that refuse to be read often still spell the place, model or tour out in the address.
+  const part = u.pathname.split('/').filter(Boolean).map(x => { try { return decodeURIComponent(x); } catch { return x; } });
+  const town = s => title(s.replace(/-([a-z]{2})$/i, (x, st) => ', ' + st.toUpperCase()));
+  if (onHost(host, 'turo.com')) {
+    const i = part.findIndex(x => /-rental$/.test(x));
+    if (i >= 0 && /^\d+$/.test(part[i + 5] || '')) Object.assign(out, { pickup: town(part[i + 2]), model: [part[i + 3], part[i + 4]].map(x => title(x).replace(/\b(Bmw|Gmc|Suv)\b/g, w => w.toUpperCase())).join(' ') });
+    out.start_time = clock(pick('starttime')); out.end_time = clock(pick('endtime'));
+  } else if (onHost(host, 'viator.com')) {
+    const i = part.indexOf('tours');
+    if (i >= 0 && part[i + 2]) Object.assign(out, { place: title(part[i + 1]), name: title(part[i + 2]) });
+  } else if (onHost(host, 'booking.com')) {
+    const m = u.pathname.match(/^\/hotel\/[a-z]{2}\/([^/.]+)/i);
+    if (m) out.name = title(m[1]);
+  }
   if (out.kind === 'flight') {
+    // Expedia: leg1=from:ATL,to:MIA,departure:03/06/2027TANYT
+    const legs = [1, 2, 3, 4].map(n => u.searchParams.get('leg' + n)?.match(/from:.*?\b([A-Z]{3})\b.*?,to:.*?\b([A-Z]{3})\b.*?,departure:([\d/]+)/)).filter(Boolean).map(m => ({ number: null, from: m[1], to: m[2], date: isoDate(m[3]), depart: null, arrive: null }));
+    if (legs.length) { out.legs = legs; out.start_date ||= legs[0].date; if (legs.length > 1) out.end_date ||= legs.at(-1).date; }
+    const travelers = pick('passengers')?.match(/adults:(\d+)(?:.*?children:(\d+))?/);
+    if (travelers) out.guests = Number(travelers[1]) + Number(travelers[2] || 0);
     const m = u.pathname.match(/\/([A-Z]{3})-([A-Z]{3})(?:\/|$)/);
     const from = m?.[1] || pick('origin', 'from', 'origincity', 'departureairport', 'f'), to = m?.[2] || pick('destination', 'to', 'destinationcity', 'arrivalairport', 't');
-    if (/^[A-Za-z]{3}$/.test(from || '') && /^[A-Za-z]{3}$/.test(to || '')) {
+    if (!legs.length && /^[A-Za-z]{3}$/.test(from || '') && /^[A-Za-z]{3}$/.test(to || '')) {
       const [a, b] = [from.toUpperCase(), to.toUpperCase()];
       out.legs = [{ number: null, from: a, to: b, date: out.start_date, depart: null, arrive: null }];
       if (out.end_date) out.legs.push({ number: null, from: b, to: a, date: out.end_date, depart: null, arrive: null });
@@ -234,15 +253,15 @@ export function buildPlan(url, page) {
   }, []);
 
   const plan = {
-    kind, name: ld.name || line?.name || (link.name && kind === 'cruise' ? link.name : text(p.title)) || link.name || null, provider: link.provider, source_url: url,
+    kind, name: kind === 'flight' ? link.legs?.length ? link.legs[0].from + ' to ' + link.legs[0].to : null : ld.name || line?.name || (link.name && kind === 'cruise' ? link.name : text(p.title)) || link.name || link.model || null, provider: link.provider, source_url: url,
     start_date: start, end_date: end,
-    start_time: ld.start_time || (kind === 'cruise' ? itinerary.find(d => d.day === 1)?.depart : null) || null,
-    end_time: ld.end_time || (kind === 'cruise' && lastDay ? itinerary.find(d => d.day === lastDay && d.arrive)?.arrive : null) || null,
+    start_time: ld.start_time || link.start_time || (kind === 'cruise' ? itinerary.find(d => d.day === 1)?.depart : null) || null,
+    end_time: ld.end_time || link.end_time || (kind === 'cruise' && lastDay ? itinerary.find(d => d.day === lastDay && d.arrive)?.arrive : null) || null,
     nights, guests: link.guests ?? null, capacity: ld.capacity || null,
-    place: ld.place || line?.place || null, description: ld.description || text(p.description), images: [...new Set([...ld.images, ...(p.images || [])])].slice(0, 16),
+    place: ld.place || line?.place || link.place || null, description: ld.description || text(p.description), images: [...new Set([...ld.images, ...(p.images || [])])].slice(0, 16),
     price: p.price || ld.price || line?.price || null, deposit: labelled(p.text, /\bdeposit\b[^$.]{0,40}/i), final_payment_date: finalPayment(p.text), rooms, itinerary, excursions: line?.excursions?.length ? line.excursions : p.excursions?.length ? p.excursions : ld.excursions,
     cruise: kind === 'cruise' ? { ship: line?.ship || text(p.ship) || link.ship || null, departure_port: line?.departure_port || link.departure_port || itinerary[0]?.place || null, sailings: line?.sailings || [], excursion_ports: line?.excursion_ports || [], taxes_fees: line?.taxes_fees || labelled(p.text, /tax(?:es)?,?\s*(?:&|and)?\s*(?:port\s*)?(?:fees|expenses)[^$.]{0,60}/i) } : null,
-    car: kind === 'car' ? { company: link.provider, model: ld.name || null, pickup: null, dropoff: null } : null,
+    car: kind === 'car' ? { company: link.provider, model: link.model || ld.name || null, pickup: link.pickup || null, dropoff: null } : null,
     flight: kind === 'flight' ? { airline: ld.airline || (HOSTS.flight.some(d => onHost(new URL(url).hostname, d)) ? link.provider : null), legs: ld.legs.length ? ld.legs : link.legs || [] } : null
   };
   const value = f => f === 'room_prices' ? plan.rooms.filter(r => r.price) : f === 'flight_times' ? (plan.flight?.legs || []).filter(l => l.depart) : plan.cruise?.[f] ?? plan.car?.[f] ?? plan.flight?.[f] ?? plan[f];

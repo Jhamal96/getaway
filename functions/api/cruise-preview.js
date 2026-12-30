@@ -93,13 +93,13 @@ function extractSections(html,source){
  const days=itineraryDays(html,source);if(days.length){result.itinerary=days.map(x=>x.description);details.itinerary=days}return {sections:result,section_details:details,itinerary_days:days};
 }
 // Pages that answer "200 OK" but only hold a bot check are refusals, not trip details.
-const REFUSED=/^(?:access denied|just a moment|pardon our interruption|attention required|are you a (?:human|robot)|robot or human|security check|bot or not|challenge validation|request unsuccessful)|unusual traffic|verify (?:that )?you are (?:a )?human/i;
+const REFUSED=/^(?:access denied|just a moment|pardon our interruption|attention required|are you a (?:human|robot)|robot or human|security check|bot or not\??$|\{\{managed-challenge|challenge validation|request unsuccessful)|unusual traffic|verify (?:that )?you are (?:a )?human/i;
 async function readPage(start,signal){
  let u=start;
  for(let i=0;i<4;i++){
   const response=await fetch(u.href,{redirect:'manual',signal,headers:{Accept:'text/html','User-Agent':'GetawayCrewPreview/1.0'}});
   if(response.status>=300&&response.status<400){const loc=response.headers.get('location');if(!loc)return {url:u,html:null,status:response.status};u=safe(new URL(loc,u).href);continue}
-  if(!response.ok||!response.headers.get('content-type')?.includes('text/html')){await response.body?.cancel().catch(()=>{});return {url:u,html:null,status:response.status}}
+  if(!response.ok||response.status===202||!response.headers.get('content-type')?.includes('text/html')){await response.body?.cancel().catch(()=>{});return {url:u,html:null,status:response.status}}
   const reader=response.body?.getReader();if(!reader)return {url:u,html:null,status:response.status};
   const decoder=new TextDecoder();let bytes=0,html='';
   try{while(bytes<MAX_PAGE){const n=await reader.read();if(n.done)break;const chunk=n.value.subarray(0,MAX_PAGE-bytes);bytes+=chunk.length;html+=decoder.decode(chunk,{stream:true})}html+=decoder.decode()}finally{await reader.cancel().catch(()=>{})}

@@ -96,3 +96,14 @@ test('ship page tiles give stateroom descriptions and photos', async () => {
   const [room] = shipStaterooms(`<article><figure style="background-image: url('/-/media/interior.jpg');"></figure><h3>Interior Staterooms</h3><p class="tile__description">A cozy room<sup>&reg;</sup>, fully d&eacute;cor</p></article><article><h3>Deck Plans</h3><p class="description">x</p></article>`, 'https://www.carnival.com/cruise-ships/x');
   assert.deepEqual([room.cabin_name, room.description, room.image_url], ['Interior stateroom', 'A cozy room®, fully décor', 'https://www.carnival.com/-/media/interior.jpg']);
 });
+
+test('refused stay, tour, car and flight links keep what the address says', () => {
+  const car = read('https://turo.com/us/en/suv-rental/united-states/miami-fl/bmw/x6-m/3446262?startDate=03%2F07%2F2027&startTime=10%3A00&endDate=03%2F14%2F2027&endTime=09%3A30', null);
+  assert.deepEqual([car.kind, car.car.model, car.car.pickup, car.start_date, car.end_date, car.start_time, car.end_time], ['car', 'BMW X6 M', 'Miami, FL', '2027-03-07', '2027-03-14', '10:00', '09:30']);
+  const tour = read('https://www.viator.com/tours/Nassau/Nassau-Snorkel-Bahamas-Adventure/d420-2712SNORKEL', null);
+  assert.deepEqual([tour.kind, tour.name, tour.place], ['activity', 'Nassau Snorkel Bahamas Adventure', 'Nassau']);
+  const hotel = read('https://www.booking.com/hotel/us/fontainebleau-miami-beach.html?checkin=2027-03-07&checkout=2027-03-11&group_adults=2', null);
+  assert.deepEqual([hotel.name, hotel.nights, hotel.guests, hotel.missing], ['Fontainebleau Miami Beach', 4, 2, ['place', 'price']]);
+  const air = read('https://www.expedia.com/Flights-Search?trip=roundtrip&leg1=from:ATL,to:MIA,departure:03/06/2027TANYT&leg2=from:MIA,to:ATL,departure:03/14/2027TANYT&passengers=adults:2', null);
+  assert.deepEqual([air.kind, air.guests, air.start_date, air.end_date, air.flight.legs.length], ['flight', 2, '2027-03-06', '2027-03-14', 2]);
+});
