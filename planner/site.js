@@ -26,12 +26,15 @@ addEventListener('DOMContentLoaded',async()=>{
   sb.auth.onAuthStateChange(ev=>{if(ev==='SIGNED_OUT'&&user){user=null;gate().hidden=false;tell('Please sign in again.')}})});
 
 // The same small interface the artifact's database has. Each trip is one of the account's own trip rows.
-const rows=new Map(),listeners=[];let round=0,writing=0;
+const rows=new Map(),listeners=[];let round=0,writing=0,seen=null;
 const fail=e=>{throw{code:'unavailable',message:e.message}};
 async function poll(){
-  if(!user||writing)return;const mine=round,{data,error}=await sb.from('getaway_trips').select('id,planner:cruise_details->planner').eq('owner_id',user.id).not('cruise_details->planner','is',null);
+  if(!user||writing)return;const mine=round,ask=c=>sb.from('getaway_trips').select(c).eq('owner_id',user.id).not('cruise_details->planner','is',null);
+  // Trips are only downloaded again when one of them has changed.
+  const head=await ask('id,updated_at');if(head.error||mine!==round||writing)return;const now=head.data.map(r=>r.id+r.updated_at).sort().join();if(now===seen)return;
+  const{data,error}=await ask('id,planner:cruise_details->planner');
   if(error||mine!==round||writing)return; // something was saved meanwhile, so this answer is old
-  rows.clear();const docs=data.map(r=>{rows.set(r.planner.id,r.id);return{id:r.planner.id,data:()=>r.planner}});
+  seen=now;rows.clear();const docs=data.map(r=>{rows.set(r.planner.id,r.id);return{id:r.planner.id,data:()=>r.planner}});
   listeners.forEach(f=>f({metadata:{fromCache:false},docs}))}
 const write=fn=>async v=>{round++;writing++;try{const{error}=await fn(v);if(error)fail(error)}finally{writing--;round++}};
 const db={
