@@ -2,6 +2,8 @@
 const isIn=(t,p)=>t.people[p]?.status==='in';
 const inIds=t=>folk(t).filter(p=>isIn(t,p));
 const pick=(t,p,id)=>t.people[p]?.picks?.[id];
+// Gratuity (tips) and insurance (ins) are each traveler's choice. The organizer's amount wins over the page's.
+const extra=(it,room,k,alone)=>it[k]??(k==='ins'&&alone?room?.solo?.ins:room?.[k])??null;
 // Shared bookings include everyone unless they opt out. Activities are the other way round.
 const joins=(t,p,it)=>it.kind==='activity'?pick(t,p,it.id)===true:pick(t,p,it.id)!==false;
 const nights=it=>Math.max(1,daysBetween(it.start,it.end));
@@ -21,8 +23,12 @@ function linesFor(t,me){
       if(!room){out.push({id:it.id,kind:it.kind,name:it.name,detail:'No stateroom picked yet',amount:null,est});continue}
       const solo=c.mate==='solo';
       const mate=c.mate&&!solo?'sharing with '+who(c.mate).name:solo?'alone, so both fares':'roommate needed';
-      out.push({id:it.id,kind:it.kind,name:it.name,detail:room.name+', '+mate,amount:room.price==null?null:room.price*(solo?2:1),est});
+      // room.tax is the part of the page's fare that is taxes, so splitting it out never changes the total.
+      const x=solo?2:1,own=solo&&!it.taxes&&room.price!=null?room.solo:null,fare=own?own.price:room.price==null?null:room.price*x,tax=own?own.tax:!it.taxes&&fare&&room.tax<room.price?room.tax*x:0;
+      out.push({id:it.id,kind:it.kind,name:it.name,detail:(tax?'Cruise fare, ':'')+room.name+', '+mate,amount:fare==null?null:fare-tax,est});
+      if(tax)out.push({id:it.id+'t',kind:it.kind,name:'Taxes and port fees',detail:solo?'For both fares':'Per person',amount:tax,est});
       if(it.taxes)out.push({id:it.id+'t',kind:it.kind,name:'Taxes and port fees',detail:'Per person',amount:it.taxes,est});
+      for(const[k,n]of[['tips','Gratuities'],['ins','Travel insurance']])if(c[k])out.push({id:it.id+k,kind:it.kind,name:n,detail:'Your choice',amount:extra(it,room,k,solo),est});
       continue;
     }
     const tot=itemTotal(it),per=it.price?.basis==='per_person';
