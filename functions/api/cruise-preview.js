@@ -1,3 +1,4 @@
+import {groupPlans,mergePlans} from '../../shared/merge-plans.js';
 import {readCruiseLine,offLimits} from '../lib/cruise-lines.js';
 import {hostAllowed,buildPlan,linkKind,priceText} from '../lib/trip-plan.js';
 function safe(raw){const u=new URL(raw);const h=u.hostname.toLowerCase();if(u.protocol!=='https:'||u.username||u.password||(u.port&&u.port!=='443')||!hostAllowed(h))throw Error('This provider is not yet supported. Use a public HTTPS link from a supported cruise, hotel, attraction or travel website.');return u}
@@ -139,8 +140,20 @@ const KEY='sb_publishable_36ZFrrvF0SALg27Pg2RKBA_U59eJTF-';
 export async function onRequestPost({request}){try{
  const token=(request.headers.get('Authorization')||'').replace(/^Bearer\s+/i,'');if(!token)return Response.json({error:'Sign in first.'},{status:401});
  const auth=await fetch('https://mgehamvbkugwctdcmqcp.supabase.co/auth/v1/user',{headers:{apikey:KEY,Authorization:'Bearer '+token}});if(!auth.ok)return Response.json({error:'Your session expired. Sign in again.'},{status:401});
- const body=await request.text();if(body.length>3500)throw Error('Link request too large.');
- const start=safe(JSON.parse(body).url),controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),12000);
+ const body=await request.text();if(body.length>16000)throw Error('Link request too large.');
+ const ask=JSON.parse(body);
+ if(!Array.isArray(ask.urls)){if(typeof ask.url!=='string'||ask.url.length>3000)throw Error('Enter one travel link.');return Response.json(await readSource(ask.url))}
+ const urls=[...new Set(ask.urls.map(x=>String(x).trim()).filter(Boolean))];
+ if(!urls.length||urls.length>MAX_LINKS||urls.some(x=>x.length>3000))throw Error('Enter 1 to '+MAX_LINKS+' travel links.');
+ // One bad link must not lose what the others returned.
+ const results=await Promise.all(urls.map(url=>readSource(url).then(data=>({url,data}),e=>({url,error:e?.message||'Unable to read this link.'}))));
+ const plans=results.filter(x=>x.data).map(x=>x.data.plan);
+ return Response.json({plans:!plans.length?[]:ask.combine===true?[mergePlans(plans)]:groupPlans(plans),sources:results.map(({url,data,error})=>({requested_url:url,source_url:data?.source_url||null,provider:data?.plan.provider||null,kind:data?.plan.kind||null,blocked:!!data?.plan.blocked,not_found:!!data?.plan.not_found,error:error||null,warning:data?.warning||null,fetched_at:data?.fetched_at||null}))})
+}catch(e){return Response.json({error:e?.message||'Unable to preview link.'},{status:400})}}
+// Six Carnival links stay under Cloudflare's limit of 50 outgoing requests per call.
+const MAX_LINKS=6;
+async function readSource(raw){
+ const start=safe(raw),controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),12000);
  try{
   const getJson=async(url,body)=>{const r=await fetch(url,{method:body?'POST':'GET',redirect:'manual',signal:controller.signal,headers:{Accept:'application/json','User-Agent':'GetawayCrewPreview/1.0',...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});if(!r.ok||!r.headers.get('content-type')?.includes('json')){await r.body?.cancel().catch(()=>{});throw Error('No data')}return r.json()};
   const refused={url:start,html:null,status:0};
@@ -149,6 +162,6 @@ export async function onRequestPost({request}){try{
   const [page,line,catalog]=await Promise.all([offLimits(start)?refused:readPage(start,controller.signal).catch(e=>{if(/not yet supported/.test(e?.message))throw e;return refused}),readCruiseLine(start,getJson),readCabinCatalog(catalogUrl,controller.signal)]);
   // A refusal often redirects to a bare error page; the pasted link holds more.
   if(!page.html)page.url=start;
-  return Response.json(readTrip(page,catalog,catalog.length?catalogUrl:null,line))
+  return readTrip(page,catalog,catalog.length?catalogUrl:null,line)
  }finally{clearTimeout(timeout)}
-}catch(e){return Response.json({error:e?.message||'Unable to preview link.'},{status:400})}}
+}

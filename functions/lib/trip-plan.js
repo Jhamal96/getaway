@@ -1,6 +1,8 @@
 // Turns a travel link, and whatever public HTML came back for it, into one trip plan.
 // Everything here is read from the link or the page. Nothing is guessed: what is absent goes in `missing`.
 
+import { completeness } from '../../shared/merge-plans.js';
+
 const HOSTS = {
   cruise: ['royalcaribbean.com', 'carnival.com', 'ncl.com', 'princess.com', 'celebritycruises.com', 'msccruises.com', 'msccruisesusa.com', 'disneycruise.disney.go.com', 'virginvoyages.com', 'hollandamerica.com', 'cunard.com', 'vacationstogo.com', 'cruisecritic.com', 'cruiseline.com', 'cruisemapper.com'],
   stay: ['airbnb.com', 'vrbo.com', 'booking.com', 'hotels.com', 'marriott.com', 'hilton.com', 'hyatt.com', 'ihg.com', 'wyndhamhotels.com', 'choicehotels.com', 'accor.com', 'sandals.com', 'beaches.com'],
@@ -210,16 +212,6 @@ function finalPayment(body) {
 
 // ---- one plan --------------------------------------------------------------
 
-const WANTED = {
-  cruise: ['name', 'start_date', 'end_date', 'ship', 'departure_port', 'itinerary', 'rooms', 'room_prices', 'excursions'],
-  stay: ['name', 'place', 'start_date', 'end_date', 'guests', 'price'],
-  car: ['company', 'model', 'pickup', 'dropoff', 'start_date', 'end_date', 'price'],
-  flight: ['airline', 'legs', 'flight_times', 'start_date', 'end_date', 'price'],
-  activity: ['name', 'start_date', 'excursions', 'price'],
-  other: ['name', 'start_date', 'end_date', 'price']
-};
-const has = v => Array.isArray(v) ? v.length > 0 : v != null && v !== '';
-
 /**
  * @param {string} url final page address, or the pasted link when the site refused
  * @param {{title?:string,description?:string,images?:string[],cabins?:object[],hotelRooms?:object[],days?:object[],excursions?:object[],ld?:object[],price?:object|null,ship?:string}|null} page null when blocked
@@ -264,12 +256,8 @@ export function buildPlan(url, page) {
     car: kind === 'car' ? { company: link.provider, model: link.model || ld.name || null, pickup: link.pickup || null, dropoff: null } : null,
     flight: kind === 'flight' ? { airline: ld.airline || (HOSTS.flight.some(d => onHost(new URL(url).hostname, d)) ? link.provider : null), legs: ld.legs.length ? ld.legs : link.legs || [] } : null
   };
-  const value = f => f === 'room_prices' ? plan.rooms.filter(r => r.price) : f === 'flight_times' ? (plan.flight?.legs || []).filter(l => l.depart) : plan.cruise?.[f] ?? plan.car?.[f] ?? plan.flight?.[f] ?? plan[f];
-  // A port's list prices each outing, so there is no single price to ask for.
   if (kind === 'activity' && !plan.price && plan.excursions.length === 1) plan.price = plan.excursions[0].price;
-  const wanted = kind === 'activity' ? WANTED.activity.filter(f => f !== (plan.excursions.length > 1 ? 'price' : 'excursions')) : WANTED[kind];
-  plan.found = wanted.filter(f => has(value(f)));
-  plan.missing = wanted.filter(f => !has(value(f)));
+  Object.assign(plan, completeness(plan));
   plan.blocked = !page;
   return plan;
 }

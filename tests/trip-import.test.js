@@ -107,3 +107,50 @@ test('refused stay, tour, car and flight links keep what the address says', () =
   const air = read('https://www.expedia.com/Flights-Search?trip=roundtrip&leg1=from:ATL,to:MIA,departure:03/06/2027TANYT&leg2=from:MIA,to:ATL,departure:03/14/2027TANYT&passengers=adults:2', null);
   assert.deepEqual([air.kind, air.guests, air.start_date, air.end_date, air.flight.legs.length], ['flight', 2, '2027-03-06', '2027-03-14', 2]);
 });
+
+const plan = (url, extra = {}) => { const p = read(url, null); return { ...p, ...extra, cruise: p.cruise && { ...p.cruise, ...extra.cruise } }; };
+const usd = (n, basis = 'per_person') => ({ amount_cents: n * 100, currency: 'USD', basis, occupancy: 2, taxes_included: null });
+const AGENCY = 'https://www.cruisecritic.com/cruise/1';
+const stop = (day, place) => ({ day, date: '2027-03-0' + (6 + day), place, arrive: '08:00', depart: null, images: [] });
+
+test('several links: gaps fill, the first value stays, disagreements are listed', async () => {
+  const { mergePlans } = await import('../shared/merge-plans.js');
+  const agency = plan(AGENCY, { kind: 'cruise', start_date: '2027-03-07', end_date: '2027-03-14', final_payment_date: '2026-12-07', cruise: { ship: 'Celebration', departure_port: 'Miami' }, rooms: [{ category: 'Interior', name: 'Interior stateroom', images: ['https://a/1.jpg'], price: usd(540) }] });
+  const line = plan(CARNIVAL, { rooms: [{ category: 'Interior', name: 'Interior stateroom', images: [], price: usd(560) }], itinerary: [stop(1, 'Miami'), stop(2, 'Nassau')], cruise: { departure_port: 'Miami, FL' } });
+  const tour = plan('https://www.viator.com/tours/Nassau/Nassau-Snorkel-Bahamas-Adventure/d420-2712SNORKEL');
+  const m = mergePlans([line, agency, tour]);
+  assert.equal(m.rooms[0].price.amount_cents, 56000); assert.deepEqual(m.rooms[0].images, ['https://a/1.jpg']);
+  assert.deepEqual(m.conflicts.map(c => [c.label, c.options.length]), [['Interior stateroom price', 2]]);
+  assert.equal(m.final_payment_date, '2026-12-07'); assert.equal(m.itinerary.length, 2);
+  assert.deepEqual([m.excursions[0].name, m.excursions[0].date], ['Nassau Snorkel Bahamas Adventure', '2027-03-08']);
+  assert.deepEqual(m.missing, []); assert.equal(m.sources.length, 3);
+});
+
+test('a link for another sailing never lends its fares', async () => {
+  const { mergePlans, groupPlans } = await import('../shared/merge-plans.js');
+  const a = plan(CARNIVAL), b = plan(CARNIVAL.replace('03072027', '03212027'), { rooms: [{ name: 'Suite stateroom', images: [], price: usd(1) }] });
+  const m = mergePlans([a, b]);
+  assert.equal(m.rooms.length, 0); assert.equal(m.set_aside[0].reason, 'different dates'); assert.deepEqual(m.conflicts[0].options.map(o => o.value), ['2027-03-07', '2027-03-21']); assert.equal(m.conflicts[0].remerge, true);
+  assert.equal(mergePlans([b, a]).rooms.length, 1); assert.equal(m.start_date, '2027-03-07');
+  const undated = plan(CARNIVAL.replace('sailDate=03072027&', '')), three = mergePlans([undated, a, b]);
+  assert.equal(three.rooms.length, 0); assert.equal(three.start_date, '2027-03-07'); assert.equal(three.set_aside.length, 1);
+  assert.equal(groupPlans([a, b]).length, 2);
+});
+
+test('pasted links sort into items', async () => {
+  const { groupPlans } = await import('../shared/merge-plans.js');
+  const cruise = plan(CARNIVAL, { itinerary: [stop(2, 'Nassau')] });
+  const g = groupPlans([plan('https://www.viator.com/tours/Nassau/Reef/d1-2'), plan('https://www.airbnb.com/rooms/1?check_in=2027-03-06'), cruise, plan('https://www.airbnb.com/rooms/2?check_in=2027-03-06'), plan('https://www.viator.com/tours/Rome/Colosseum/d1-3')]);
+  assert.deepEqual(g.map(p => [p.kind, p.sources.length]), [['stay', 1], ['cruise', 2], ['stay', 1], ['activity', 1]]);
+});
+
+test('endpoint: several links, one of them unsupported', async () => {
+  const real = globalThis.fetch;
+  globalThis.fetch = async u => String(u).includes('supabase') ? new Response('{}') : new Response('no', { status: 403 });
+  const post = async body => { const r = await onRequestPost({ request: new Request('https://x.test', { method: 'POST', headers: { Authorization: 'Bearer t' }, body: JSON.stringify(body) }) }); return [r.status, await r.json()]; };
+  try {
+    const [status, body] = await post({ urls: [CARNIVAL, CARNIVAL, 'https://evil.example/', 'not a link'] });
+    assert.equal(status, 200); assert.equal(body.plans.length, 1); assert.deepEqual(body.sources.map(s => !!s.error), [false, true, true]);
+    assert.equal((await post({ urls: [] }))[0], 400); assert.equal((await post({ urls: Array.from({ length: 7 }, (_, i) => CARNIVAL + i) }))[0], 400);
+  } finally { globalThis.fetch = real; }
+});
