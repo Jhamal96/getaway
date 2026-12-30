@@ -86,6 +86,9 @@ test('cruise line data fills dated fares and excursions; a refused page still wo
   const undated = await readCruiseLine(new URL(CARNIVAL.replace('&sailDate=03072027', '')), get);
   assert.deepEqual([undated.start_date, undated.rooms.length, undated.sailings.length], [null, 0, 1]);
   assert.equal(await readCruiseLine(u, async () => { throw Error('403'); }), null);
+  // The search can still show a fare for a type the booking step says has none left.
+  const gone = await readCruiseLine(u, async (url, body) => { if (body) throw Object.assign(Error('x'), { status: 409 }); const d = structuredClone(await get(url)); if (d.itineraries) { d.itineraries[0].shipCode = 'CB'; d.itineraries[0].sailings[0].sailingId = '1'; } return d; });
+  assert.deepEqual([gone.rooms[0].sold_out, gone.rooms[0].available, gone.rooms[0].price], [true, false, null]);
   assert.equal(portSlug('RelaxAway, Half Moon Cay™'), 'half-moon-cay');
   assert.equal(offLimits(new URL('https://www.royalcaribbean.com/room-selection/type')), true);
   assert.equal(offLimits(new URL('https://www.royalcaribbean.com/itinerary/x')), false);
@@ -192,7 +195,7 @@ test('Norwegian: ship rooms with size, sleeps and decks, no invented prices', as
   assert.deepEqual(suite.images, ['https://www.ncl.com/adobe/dynamicmedia/deliver/a.webp?w=1&q=2']);
   assert.deepEqual([solo.category, solo.images, solo.size_sqft], ['Interior', [], null]);
   let asked;
-  const u = new URL('https://www.ncl.com/cruises/ENCORE7MIARTBBPIGECMIA'), line = await readCruiseLine(u, null, async x => { asked = x; return html; });
+  const u = new URL('https://www.ncl.com/cruises/ENCORE7MIARTBBPIGECMIA'), line = await readCruiseLine(u, null, async x => { asked ||= x; return html; });
   assert.equal(asked, 'https://www.ncl.com/cruise-ships/norwegian-encore/staterooms/options');
   const p = readTrip({ url: u, html: null }, [], null, line).plan;
   assert.deepEqual([p.cruise.ship, p.nights, p.cruise.departure_port, p.rooms[0].size_sqft.max], ['Norwegian Encore', 7, 'Miami', 2100]);
@@ -215,4 +218,19 @@ test('outgoing requests stop at the limit and shared ones are sent once', async 
   await assert.rejects(web.fetch('https://x.test'), /Too many/);
   let n = 0; const load = async () => ++n;
   assert.deepEqual(await Promise.all([web.once('a', load), web.once('a', load)]), [1, 1]);
+});
+
+test('fare, taxes, gratuity and insurance come apart and add back up to the room total', async () => {
+  const { carnivalRooms, dailyGratuity } = await import('../functions/lib/cruise-lines.js');
+  const guest = (price, insurance) => ({ price, gratuity: 119, insurance, taxesAndFees: 110.68 });
+  const list = { sailingCurrency: 'USD', taxesAndFeesPerPerson: 110.68, cabins: [{ options: { stateroomTypes: [{ code: 'FNISHV', name: 'Terrazza Interior', price: 412, selfServiceDisplayPrice: 1648, guestsPrices: [508.32, 508.32, 94.32, 94.32], rate: { priceDetails: { deposit: 196, guestPrices: [guest(508.32, 95), guest(508.32, 95), guest(94.32, 49), guest(94.32, 49)] } } }] } }] };
+  const [r] = carnivalRooms(null, [list], new Set(), { guests: 4, currency: 'USD' });
+  assert.deepEqual(r.guest_costs[0], { fare: 50832, taxes_fees: 11068, gratuity: 11900, insurance: 9500 });
+  assert.equal(r.guest_costs[3].insurance, 4900);
+  assert.equal(r.guest_costs.reduce((n, g) => n + g.fare + g.taxes_fees, 0), r.total.amount_cents);
+  assert.deepEqual([r.insurance.amount_cents, r.insurance.basis, r.gratuities.amount_cents, r.deposit.amount_cents], [9500, 'per_person', 11900, 19600]);
+  const royal = '<p>$21.00 USD per guest, per day will be applied to guests sailing on any suite; and $18.50 USD per guest, per day will be applied to guests sailing on all other stateroom categories.</p>';
+  assert.deepEqual(dailyGratuity(royal, 'royal'), { suite: 21, other: 18.5 });
+  assert.deepEqual(dailyGratuity('<li>$25.00 USD per person per day for The Haven and Suites;</li><li>$20.00 USD per person per day for Club Balcony Suite and below;</li>', 'norwegian'), { suite: 25, other: 20 });
+  assert.equal(dailyGratuity('<p>Gratuities vary.</p>', 'royal'), null);
 });

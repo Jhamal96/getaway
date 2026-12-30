@@ -174,7 +174,7 @@ export function outgoing(limit=48){let used=0;const seen=new Map();return {
 async function readSource(raw,web){
  const start=safe(raw),controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),12000);
  try{
-  const getJson=(url,body)=>web.once(url+(body?JSON.stringify(body):''),async()=>{const r=await web.fetch(url,{method:body?'POST':'GET',redirect:'manual',signal:controller.signal,headers:{Accept:'application/json','User-Agent':'GetawayCrewPreview/1.0',...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});if(!r.ok||!r.headers.get('content-type')?.includes('json')){await r.body?.cancel().catch(()=>{});throw Error('No data')}return r.json()});
+  const getJson=(url,body)=>web.once(url+(body?JSON.stringify(body):''),async()=>{const r=await web.fetch(url,{method:body?'POST':'GET',redirect:'manual',signal:controller.signal,headers:{Accept:'application/json','User-Agent':'GetawayCrewPreview/1.0',...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});if(!r.ok||!r.headers.get('content-type')?.includes('json')){await r.body?.cancel().catch(()=>{});throw Object.assign(Error('No data'),{status:r.status})}return r.json()});
   const getHtml=async url=>{const page=await readPage(new URL(url),controller.signal,web);if(!page.html)throw Error('No page');return page.html};
   const refused={url:start,html:null,status:0};
   // A slow or dropped connection is treated like a refusal, so the link's own details still come through.

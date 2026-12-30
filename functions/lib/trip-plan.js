@@ -244,11 +244,11 @@ export function buildPlan(url, page) {
   }) : ld.itinerary.map(d => ({ ...d, date: start ? addDays(start, d.day - 1) : null, arrive: null, depart: null, images: [] }));
 
   const room = r => ({ category: r.category || null, name: r.cabin_name || r.name, description: r.description || null, capacity: r.capacity || null, sold_out: r.sold_out ?? null, price: r.price?.amount ? money(r.price.amount, r.price.currency, 'per_person') : r.price?.amount_cents ? r.price : null, images: r.images || [],
-    code: r.code || null, size_sqft: r.size_sqft || null, decks: r.decks || null, location: r.location || null, amenities: r.amenities || [], available: r.available ?? null, assigned: r.assigned ?? null, total: r.total || null, guest_fares: r.guest_fares || null, gratuities: r.gratuities || null });
+    code: r.code || null, size_sqft: r.size_sqft || null, decks: r.decks || null, location: r.location || null, amenities: r.amenities || [], available: r.available ?? null, assigned: r.assigned ?? null, total: r.total || null, guest_fares: r.guest_fares || null, gratuities: r.gratuities || null, guest_costs: r.guest_costs || null, insurance: r.insurance || null, deposit: r.deposit || null });
   const rooms = (kind === 'cruise' ? [...(line?.rooms || []), ...(p.cabins || [])] : kind === 'stay' ? [...ld.rooms, ...(p.hotelRooms || [])] : []).map(room).reduce((all, r) => {
     const same = all.find(x => x.name.toLowerCase() === r.name.toLowerCase());
     if (!same) all.push(r);
-    else { fillRoom(same, r); if (!same.price && r.price && !same.sold_out) Object.assign(same, { price: r.price, total: r.total, guest_fares: r.guest_fares }); }
+    else { fillRoom(same, r); if (!same.price && r.price && !same.sold_out) Object.assign(same, { price: r.price, total: r.total, guest_fares: r.guest_fares, guest_costs: r.guest_costs, insurance: r.insurance, deposit: r.deposit }); }
     return all;
   }, []);
 
