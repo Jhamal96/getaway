@@ -46,6 +46,7 @@ function linesFor(t,me){
       if(fees)out.push({id:it.id+'r',kind:it.kind,name:'Required cruise fees and expenses',detail:solo?'For both fares':n>1?'For '+n+' guests':'Per person',amount:fees,est});
       if(tax)out.push({id:it.id+'t',kind:it.kind,name:fees?'Government taxes and fees':'Taxes and port fees',detail:solo?'For both fares':n>1?'For '+n+' guests':'Per person',amount:tax,est});
       if(it.taxes)out.push({id:it.id+'t',kind:it.kind,name:'Taxes and port fees',detail:n>1?'For '+n+' guests':'Per person',amount:it.taxes*n,est});
+      if(it.untaxed&&!it.taxes&&!tax&&fare)out.push({id:it.id+'t',kind:it.kind,name:'Taxes and port fees',detail:'Not in the fare',amount:null,est});
       if(c.tips){const a=tipsEach(it,room),k=tipped(t,me);out.push({id:it.id+'tips',kind:it.kind,name:'Gratuities',detail:tipsHow(it,room,k),amount:a==null?null:a*k,est})}
       if(c.ins){const a=extra(it,room,'ins',solo);out.push({id:it.id+'ins',kind:it.kind,name:'Travel insurance',detail:n>1?'For '+n+' guests':'Your choice',amount:a==null?null:a*n,est})}
       continue;

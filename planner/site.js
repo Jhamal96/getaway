@@ -102,5 +102,5 @@ window.claude={use:async n=>{if(n!=='db')return null;await inside;return db}};
 window.readPage=async url=>{
   await inside;const{data}=await sb.auth.getSession();
   const r=await fetch('/api/cruise-preview',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(data.session?.access_token||'')},body:JSON.stringify({url})}),j=await r.json().catch(()=>({}));
-  if(!r.ok||!j.plan)throw Error(j.error||'The page could not be read right now.');return j.plan};
+  if(!r.ok||!j.plan)throw Error(j.error||'The page could not be read right now.');return{...j.plan,warning:j.warning||j.plan.warning||''}};
 }
