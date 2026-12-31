@@ -23,7 +23,7 @@ function drawMap(el,t,animate){
     g.innerHTML=`<path d="${path}" fill="none" stroke="#0d5e3f" stroke-width="${3*k}" stroke-linecap="round" stroke-linejoin="round"/>`+names.map((n,i)=>{
       const[px,py]=pts[i],on=n===sel,lw=(n.length*7.4+20)*k,lh=26*k;
       const spots=[[px+14*k,py-lh/2],[px-14*k-lw,py-lh/2],[px-lw/2,py+14*k],[px-lw/2,py-14*k-lh]];
-      const ok=([a,b])=>a>v[0]+4*k&&a+lw<v[0]+v[2]-4*k&&b>v[1]+4*k&&b+lh<v[1]+v[3]-4*k&&!boxes.some(q=>a<q[0]+lw*1.02&&a+q[2]>q[0]&&b<q[1]+lh&&b+lh>q[1])&&!pts.some((p,j)=>j!==i&&p[0]>a-9*k&&p[0]<a+lw+9*k&&p[1]>b-9*k&&p[1]<b+lh+9*k);
+      const ok=([a,b])=>a>v[0]+4*k&&a+lw<v[0]+v[2]-4*k&&b>v[1]+4*k&&b+lh<v[1]+v[3]-(foot+4)*k&&!boxes.some(q=>a<q[0]+lw*1.02&&a+q[2]>q[0]&&b<q[1]+lh&&b+lh>q[1])&&!pts.some((p,j)=>j!==i&&p[0]>a-9*k&&p[0]<a+lw+9*k&&p[1]>b-9*k&&p[1]<b+lh+9*k);
       const s=spots.find(ok);if(s)boxes.push([s[0],s[1],lw]);
       return`<g class="stop" data-a="stop" data-v="${esc(n)}"><circle cx="${px}" cy="${py}" r="${22*k}" fill="transparent"/><circle cx="${px}" cy="${py}" r="${(on?9:6.5)*k}" fill="${on?'#fcd746':'#fff'}" stroke="#0d5e3f" stroke-width="${3.5*k}"/>${s?`<rect x="${s[0]}" y="${s[1]}" width="${lw}" height="${lh}" rx="${lh/2}" fill="#fcfcfa" fill-opacity=".9"/><text x="${s[0]+lw/2}" y="${s[1]+lh*.68}" font-size="${13*k}" text-anchor="middle" fill="#111d17">${esc(n)}</text>`:''}</g>`}).join('');
   };

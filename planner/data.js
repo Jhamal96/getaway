@@ -21,7 +21,7 @@ const PLACE_KEYS=Object.keys(PLACES).sort((a,b)=>b.length-a.length).map(k=>[plai
 // "Nassau, Bahamas" and "Port of Miami" both find their place.
 const findPlace=s=>s?PLACE_KEYS.find(([p])=>plain(s).includes(p))?.[1]:undefined;
 const known=t=>{const all=t.days.map(d=>d.place).filter(Boolean);return(all.length?all:[t.place]).map(findPlace).filter((p,i,a)=>p&&p!==a[i-1])};
-const placesOf=t=>{const all=t.days.map(d=>d.place).filter(Boolean);return[...new Set(all.length?all:[t.place].filter(Boolean))]};
+const placesOf=t=>{const all=t.days.map(d=>d.place).filter(Boolean);return[...new Set((all.length?all:[t.place].filter(Boolean)).filter(p=>!/\bat sea\b/i.test(p)))]};
 
 const ROOMS=()=>[
   {id:'in',name:'Interior',about:'No window',price:null},{id:'ov',name:'Ocean view',about:'A window',price:null},

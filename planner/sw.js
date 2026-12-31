@@ -1,10 +1,10 @@
 // Written by release/stamp.mjs. Keeps one full release of the site on the device and swaps to the next one only when all of it has arrived.
-const VERSION = '7c3200aecd43e74e', FILES = {
- "./": "06cec817bbbf3986",
- "app.css": "43b687f7def2ccee",
- "app.js": "f6a406507bdfd8be",
+const VERSION = 'c63ef69b8273bf23', FILES = {
+ "./": "e4cbb636e652f2f9",
+ "app.css": "87016e262196da5d",
+ "app.js": "76bb44fe1f210ac8",
  "calc.js": "dc6709a0f46a7891",
- "data.js": "c61f59f81e61790d",
+ "data.js": "37019e195fe94c50",
  "icons.js": "7855945679740e47",
  "icons/icon-180.png": "d14fcc25f390889c",
  "icons/icon-192.png": "b57413ab6ae593c8",
@@ -30,7 +30,7 @@ const VERSION = '7c3200aecd43e74e', FILES = {
  "img/wing.jpg": "2a7ce62d9fefb301",
  "links.js": "dd63dd499ed92dff",
  "manifest.webmanifest": "72f24e2d65a7eab9",
- "map.js": "f7b821e8919b90dd",
+ "map.js": "052c67af26c615d0",
  "pins.js": "4194def1fc59985f",
  "shell.css": "979929bbf91f419f",
  "shell.js": "1660794a96294b7b",
