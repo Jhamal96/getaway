@@ -1,0 +1,16 @@
+<resources>
+    <color name="page">#DAE4D8</color>
+    <color name="ink">#111D17</color>
+    <color name="soft">#4F5D55</color>
+    <color name="action">#0D5E3F</color>
+    <color name="icon_back">#0D5E3F</color>
+    <style name="Base" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowBackground">@color/page</item>
+        <item name="android:colorAccent">@color/action</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+    <style name="App" parent="Base" />
+</resources>

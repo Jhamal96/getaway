@@ -1,0 +1,16 @@
+{
+  "id": "./",
+  "name": "Getaway",
+  "short_name": "Getaway",
+  "description": "Plan a group trip and see what everyone owes.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#dae4d8",
+  "theme_color": "#dae4d8",
+  "icons": [
+    { "src": "icons/icon-192.png", "type": "image/png", "sizes": "192x192" },
+    { "src": "icons/icon-512.png", "type": "image/png", "sizes": "512x512" },
+    { "src": "icons/icon-mask-512.png", "type": "image/png", "sizes": "512x512", "purpose": "maskable" }
+  ]
+}
