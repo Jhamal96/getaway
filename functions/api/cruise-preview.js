@@ -1,7 +1,9 @@
 import {groupPlans,mergePlans} from '../../shared/merge-plans.js';
 import {readCruiseLine,offLimits} from '../lib/cruise-lines.js';
-import {hostAllowed,buildPlan,linkKind,priceText} from '../lib/trip-plan.js';
-function safe(raw){const u=new URL(raw);const h=u.hostname.toLowerCase();if(u.protocol!=='https:'||u.username||u.password||(u.port&&u.port!=='443')||!hostAllowed(h))throw Error('This provider is not yet supported. Use a public HTTPS link from a supported cruise, hotel, attraction or travel website.');return u}
+import {hostAllowed,buildPlan,linkKind,money,priceText} from '../lib/trip-plan.js';
+const NOT_A_LINK='That is not a public web address. Paste the link to the page, starting with https://.';
+// Any public website may be read; it is always fetched over https.
+function safe(raw){let u;try{const s=String(raw).trim();u=new URL(/^[a-z][a-z0-9+.-]*:/i.test(s)?s.replace(/^http:/i,'https:'):'https://'+s)}catch{throw Error(NOT_A_LINK)}const h=u.hostname.toLowerCase();if(u.protocol!=='https:'||u.username||u.password||(u.port&&u.port!=='443')||!hostAllowed(h))throw Error(NOT_A_LINK);return u}
 function clean(s){return String(s||'').replace(/<[^>]*>/g,' ').replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/\s+/g,' ').trim()}
 function meta(html,key){for(const tag of html.match(/<meta\b[^>]*>/gi)||[]){if(!new RegExp('(?:property|name)\\s*=\\s*["\\x27]'+key.replace(/[.*+?^$()|[\]{}]/g,'\\$&')+'["\\x27]','i').test(tag))continue;return clean(tag.match(/content\s*=\s*(?:"([^"]*)"|'([^']*)')/i)?.slice(1).find(Boolean)||'')}return ''}
 function attr(tag,name){const m=tag.match(new RegExp('(?:^|\\s)'+name+'\\s*=\\s*(?:"([^"]*)"|\'([^\']*)\'|([^\\s>]+))','i'));return m?clean(m[1]??m[2]??m[3]??''):''}
@@ -112,7 +114,7 @@ async function readPage(start,signal,web){
  let u=start;
  for(let i=0;i<4;i++){
   const response=await web.fetch(u.href,{redirect:'manual',signal,headers:{Accept:'text/html','User-Agent':'GetawayCrewPreview/1.0'}});
-  if(response.status>=300&&response.status<400){const loc=response.headers.get('location');if(!loc)return {url:u,html:null,status:response.status};u=safe(new URL(loc,u).href);if(offLimits(u))return {url:u,html:null,status:response.status};continue}
+  if(response.status>=300&&response.status<400){const loc=response.headers.get('location');if(!loc)return {url:u,html:null,status:response.status};u=safe(new URL(loc,u).href);if(offLimits(u)||/(^|\.)queue-it\.net$/.test(u.hostname))return {url:u,html:null,status:response.status};continue}
   if(!response.ok||response.status===202||!response.headers.get('content-type')?.includes('text/html')){await response.body?.cancel().catch(()=>{});return {url:u,html:null,status:response.status}}
   const reader=response.body?.getReader();if(!reader)return {url:u,html:null,status:response.status};
   const decoder=new TextDecoder();let bytes=0,html='';
@@ -137,17 +139,18 @@ export function excursionCards(html,source){
 const dollars=p=>new Intl.NumberFormat('en-US',{style:'currency',currency:p.currency}).format(p.amount_cents/100);
 function lineCabins(line,source){return (line?.rooms||[]).map(r=>({category:r.category,cabin_name:r.name,description:[r.sold_out?'Sold out on this sailing when checked.':r.price?'Price for this sailing when checked.':'',r.description].filter(Boolean).join(' '),images:r.images,image_url:r.images[0]||null,source_url:source,scope:r.price||r.sold_out?'Selected sailing':'Ship accommodation catalog',availability:r.sold_out?'Sold out when checked':r.price?'Available when checked':r.available===false?'Not offered for this sailing when checked':'Not confirmed for sailing',capacity:r.capacity||null,price:r.price?{amount:r.price.amount_cents/100,currency:r.price.currency,basis:'per person',status:'Published estimate — verify for selected sailing'}:null}))}
 function lineExcursions(all,line){if(!line?.excursions.length)return all;const items=line.excursions.slice(0,60).map(x=>({description:x.port+': '+x.name+(x.price?' · from '+dollars(x.price)+' per person':'')+(x.duration?' · '+x.duration:''),fee:x.price?'Additional fee':'Pricing not confirmed',images:x.images,source_url:x.url}));return {...all,sections:{...all.sections,excursion:items.map(x=>x.description)},section_details:{...all.section_details,excursion:items}}}
+const untaxed=(line,plan)=>line?.rooms?.some(r=>r.price?.taxes_included===false)?' '+plan.provider+"'s fares leave out taxes, fees and port expenses.":'';
 export function readTrip(page,catalog=[],catalogUrl=null,line=null){
  const {url:u,html}=page,href=u.href;
- if(!html){const plan=buildPlan(href,line?{line,cabins:catalog}:null),gone=page.status===404||page.status===410;plan.not_found=gone;return {source_url:href,domain:u.hostname,title:plan.name||plan.provider,description:'',ship:plan.cruise?.ship||'',sailing_selection:sailingSelection(href),images:[],cabins:combineCabins(lineCabins(line,href),catalog),cabin_catalog_url:null,rooms:[],sections:{itinerary:[],excursion:[],dining:[],onboard:[]},section_details:{itinerary:[],excursion:[],dining:[],onboard:[]},itinerary_days:[],structured_data:[],plan,fetched_at:new Date().toISOString(),warning:line?'Details come from '+plan.provider+"'s public ship and sailing data.":plan.provider+(gone?' says this page no longer exists.':' did not let us read this page.')+' Only details written in the link were used; add the rest by hand.'}}
+ if(!html){const plan=buildPlan(href,line?{line,cabins:catalog}:null),gone=page.status===404||page.status===410;plan.not_found=gone;return {source_url:href,domain:u.hostname,title:plan.name||plan.provider,description:'',ship:plan.cruise?.ship||'',sailing_selection:sailingSelection(href),images:[],cabins:combineCabins(lineCabins(line,href),catalog),cabin_catalog_url:null,rooms:[],sections:{itinerary:[],excursion:[],dining:[],onboard:[]},section_details:{itinerary:[],excursion:[],dining:[],onboard:[]},itinerary_days:[],structured_data:[],plan,fetched_at:new Date().toISOString(),warning:line?'Details come from '+plan.provider+"'s public ship and sailing data."+untaxed(line,plan):plan.provider+(gone?' says this page no longer exists.':' did not let us read this page.')+' Only details written in the link were used; add the rest by hand.'}}
  const title=meta(html,'og:title')||clean(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1])||u.hostname;
  const description=meta(html,'og:description')||meta(html,'description');
- const jsonld=structured(html),kind=linkKind(href);
+ const jsonld=structured(html),kind=linkKind(href),amount=meta(html,'product:price:amount')||meta(html,'og:price:amount');
  const shipHeading=clean(html.match(/<h[1-6]\b[^>]*>\s*Get to Know\s+([^<]+)<\/h[1-6]>/i)?.[1]);
  const ship=shipHeading||(title+' '+description).match(/(?:aboard|on board|ship[: ]+)([A-Za-z][A-Za-z0-9 &'\-]{3,65})/i)?.[1]?.trim()||'';
  const cabins=line?.has_ship_rooms?[]:combineCabins(extractCabinSubtypes(html,href),catalog,extractRooms(html,href,'cabin')),rooms=extractRooms(html,href,'hotel'),images=urls(html,href,true),sections=lineExcursions(extractSections(html,href),line);
- const plan=buildPlan(href,{title,description,ship,images,cabins,hotelRooms:rooms,days:sections.itinerary_days,excursions:kind==='activity'?excursionCards(html,href):[],ld:jsonld,line,text:clean(html.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi,' '))});
- return {source_url:href,domain:u.hostname,title:title.slice(0,160),description:description.slice(0,600),ship:ship||plan.cruise?.ship||'',sailing_selection:sailingSelection(href),images,cabins:combineCabins(lineCabins(line,href),cabins),cabin_catalog_url:catalogUrl,rooms,...sections,structured_data:jsonld.slice(0,4),plan,fetched_at:new Date().toISOString(),warning:'Only information visible on the linked public page is extracted. Missing cabins, ports, dates or prices are not inferred.'}
+ const plan=buildPlan(href,{title,description,ship,images,cabins,hotelRooms:rooms,days:sections.itinerary_days,excursions:kind==='activity'?excursionCards(html,href):[],ld:jsonld,line,metaPrice:amount?money(amount,meta(html,'product:price:currency')||meta(html,'og:price:currency')):null,text:clean(html.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi,' '))});
+ return {source_url:href,domain:u.hostname,title:title.slice(0,160),description:description.slice(0,600),ship:ship||plan.cruise?.ship||'',sailing_selection:sailingSelection(href),images,cabins:combineCabins(lineCabins(line,href),cabins),cabin_catalog_url:catalogUrl,rooms,...sections,structured_data:jsonld.slice(0,4),plan,fetched_at:new Date().toISOString(),warning:'Only information visible on the linked public page is extracted. Missing cabins, ports, dates or prices are not inferred.'+untaxed(line,plan)}
 }
 const KEY='sb_publishable_36ZFrrvF0SALg27Pg2RKBA_U59eJTF-';
 export async function onRequestPost({request}){try{
@@ -174,14 +177,14 @@ export function outgoing(limit=48){let used=0;const seen=new Map();return {
 async function readSource(raw,web){
  const start=safe(raw),controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),12000);
  try{
-  const getJson=(url,body)=>web.once(url+(body?JSON.stringify(body):''),async()=>{const r=await web.fetch(url,{method:body?'POST':'GET',redirect:'manual',signal:controller.signal,headers:{Accept:'application/json','User-Agent':'GetawayCrewPreview/1.0',...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});if(!r.ok||!r.headers.get('content-type')?.includes('json')){await r.body?.cancel().catch(()=>{});throw Object.assign(Error('No data'),{status:r.status})}return r.json()});
+  const getJson=(url,body,extra)=>web.once(url+(body?JSON.stringify(body):''),async()=>{const r=await web.fetch(url,{method:body?'POST':'GET',redirect:'manual',signal:controller.signal,headers:{Accept:'application/json','User-Agent':'GetawayCrewPreview/1.0',...(body?{'Content-Type':'application/json'}:{}),...extra},body:body?JSON.stringify(body):undefined});if(!r.ok||!r.headers.get('content-type')?.includes('json')){await r.body?.cancel().catch(()=>{});throw Object.assign(Error('No data'),{status:r.status})}return r.json()});
   const getHtml=async url=>{const page=await readPage(new URL(url),controller.signal,web);if(!page.html)throw Error('No page');return page.html};
   const refused={url:start,html:null,status:0};
   // A slow or dropped connection is treated like a refusal, so the link's own details still come through.
   const catalogUrl=relatedCabinCatalog(start);
   // The ship page is only needed when the line's own room list didn't answer.
   const lineRooms=readCruiseLine(start,getJson,getHtml).then(async line=>[line,line?.has_ship_rooms?[]:await readCabinCatalog(catalogUrl,controller.signal,web)]);
-  const [page,[line,catalog]]=await Promise.all([offLimits(start)?refused:readPage(start,controller.signal,web).catch(e=>{if(/not yet supported/.test(e?.message))throw e;return refused}),lineRooms]);
+  const [page,[line,catalog]]=await Promise.all([offLimits(start)?refused:readPage(start,controller.signal,web).catch(()=>refused),lineRooms]);
   // A refusal often redirects to a bare error page; the pasted link holds more.
   if(!page.html)page.url=start;
   return readTrip(page,catalog,catalog.length?catalogUrl:null,line)
