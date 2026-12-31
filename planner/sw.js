@@ -1,10 +1,10 @@
 // Written by release/stamp.mjs. Keeps one full release of the site on the device and swaps to the next one only when all of it has arrived.
-const VERSION = '1359f762e48796aa', FILES = {
- "./": "5eb0a4cf0b6883cd",
- "app.css": "b5d492dcf2373ac3",
- "app.js": "76bb44fe1f210ac8",
- "calc.js": "dc6709a0f46a7891",
- "data.js": "37019e195fe94c50",
+const VERSION = 'ac79d2065eaabcef', FILES = {
+ "./": "c26cc39f59651f4c",
+ "app.css": "8cfe74589c5fd450",
+ "app.js": "d2846e1bb8c166e1",
+ "calc.js": "640a142e5331a18e",
+ "data.js": "136c0855532139b7",
  "icons.js": "7855945679740e47",
  "icons/icon-180.png": "d14fcc25f390889c",
  "icons/icon-192.png": "b57413ab6ae593c8",
@@ -28,13 +28,13 @@ const VERSION = '1359f762e48796aa', FILES = {
  "img/sea.jpg": "e0b44fe0b7dd85eb",
  "img/ship.jpg": "25073e449537af1a",
  "img/wing.jpg": "2a7ce62d9fefb301",
- "links.js": "dd63dd499ed92dff",
+ "links.js": "e7d340263c9b709a",
  "manifest.webmanifest": "72f24e2d65a7eab9",
  "map.js": "052c67af26c615d0",
  "pins.js": "4194def1fc59985f",
  "shell.css": "979929bbf91f419f",
  "shell.js": "1660794a96294b7b",
- "site.js": "da13cedaacf57470",
+ "site.js": "e28100bb7aa237cf",
  "store.js": "a375b5765860b23a"
 }, STORE = 'getaway-files', EXTRA = 'getaway-extra';
 const scope = new URL(self.registration.scope);

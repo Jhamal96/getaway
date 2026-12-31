@@ -50,7 +50,9 @@ const same=(a,b)=>canon(a)===canon(b),canon=v=>JSON.stringify(v,(k,x)=>x&&typeof
 function blend(was,mine,now){
   const v=JSON.parse(JSON.stringify(mine));
   for(const[p,q]of Object.entries(now.people)){const old=was.people[p];if(!old&&!v.people[p]){v.people[p]=q;if(now.names?.[p])(v.names||={})[p]=now.names[p]}
-    else if(old&&v.people[p])for(const k of['status','picks'])if(!same(q[k],old[k]))v.people[p][k]=q[k]}
+    else if(old&&v.people[p]){for(const k of['status','picks','guests','vifp'])if(!same(q[k],old[k])){if(q[k]===undefined)delete v.people[p][k];else v.people[p][k]=q[k]}
+      // Payments people reported: theirs may be added or taken back, but one the organizer has answered stays answered.
+      const m=v.people[p].sent||[],was_=(old.sent||[]).map(x=>x.id),n=q.sent||[],out=[...m.filter(x=>x.done||n.some(y=>y.id===x.id)||!was_.includes(x.id)),...n.filter(y=>!m.some(x=>x.id===y.id)&&!was_.includes(y.id))];if(out.length)v.people[p].sent=out}}
   return v}
 async function call(fn,args){const{data,error}=await sb.rpc(fn,args);if(error)throw{code:'unavailable',message:error.message};return data}
 const leave=()=>{forget();try{sessionStorage.removeItem(ROLE)}catch{}location.reload()};
@@ -78,7 +80,7 @@ window.pins={
 const db={
   doc(path){const id=path.split('/')[1];return{
     set:write(async v=>{
-      if(pass){const r=await call('getaway_pin_save',{p_token:pass.token,p_trip:v.id,p_status:v.people[pass.person]?.status,p_picks:v.people[pass.person]?.picks||{}});if(r.error==='signed_out')leave();seen=null;setTimeout(poll,50);return{error:r.error?{message:r.error}:null}}
+      if(pass){const r=await call('getaway_pin_save',{p_token:pass.token,p_trip:v.id,p_status:v.people[pass.person]?.status,p_picks:v.people[pass.person]?.picks||{},p_about:(q=>({guests:q?.guests||[],vifp:q?.vifp,sent:q?.sent||[]}))(v.people[pass.person])});if(r.error==='signed_out')leave();seen=null;setTimeout(poll,50);return{error:r.error?{message:r.error}:null}}
       const cols=v=>({owner_id:user.id,title:(v.name.trim()||'Trip').slice(0,160),destination:v.place||'',start_date:v.start||null,end_date:v.end||null,cruise_details:{planner:v},updated_at:new Date().toISOString()});
       let row=rows.get(id);
       if(!row){row={id:crypto.randomUUID()};const r=await sb.from('getaway_trips').upsert({id:row.id,...cols(v)}).select('updated_at');if(!r.error)rows.set(id,{...row,at:r.data?.[0]?.updated_at,was:JSON.stringify(v)});return r}

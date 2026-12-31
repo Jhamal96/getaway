@@ -26,10 +26,24 @@ const placesOf=t=>{const all=t.days.map(d=>d.place).filter(Boolean);return[...ne
 const ROOMS=()=>[
   {id:'in',name:'Interior',about:'No window',price:null},{id:'ov',name:'Ocean view',about:'A window',price:null},
   {id:'ba',name:'Balcony',about:'Your own outdoor space',price:null},{id:'su',name:'Suite',about:'The largest rooms',price:null}];
+// Real offers found on the pages named here. The organizer decides which ones the group sees.
+const FOUND={on:'2026-12-31',list:[
+ {id:'early',line:'Carnival',name:'New Year Early Saver sale',gives:'Deposits from $49 per person, up to $50 onboard credit per stateroom, and free 3rd and 4th guests on select sailings.',terms:'The deposit is not refundable. Covers sailings through April 2029.',until:'2027-01-03',sails:'2029-04-30',from:'SmartCruiser',url:'https://www.smartcruiser.com/carnival-cruise-deals/'},
+ {id:'great',line:'Carnival',name:'New Year Great Rates sale',gives:'Up to $50 onboard credit per stateroom, and free 3rd and 4th guests on select sailings.',terms:'Covers sailings through April 2027.',until:'2027-01-03',sails:'2027-04-30',from:'SmartCruiser',url:'https://www.smartcruiser.com/carnival-cruise-deals/'},
+ {id:'past',line:'Carnival',name:'Past guest onboard credit',gives:'$50 onboard credit per stateroom, or $25 for one person alone.',terms:'For select VIFP Club members, on new bookings made with Direct Line Cruises.',until:'',sails:'',from:'Direct Line Cruises',url:'https://directlinecruises.com/deals/cruise-sales/carnival-cruise-promotions'},
+ {id:'shore',line:'Carnival',name:'10% off shore excursions',code:'shoredlc16',gives:'10% off excursions booked at ShoreExcursionsGroup.com.',terms:'For new cruise bookings made with Direct Line Cruises. These are not Carnival’s own excursions.',until:'',sails:'',from:'Direct Line Cruises',url:'https://directlinecruises.com/deals/cruise-sales/carnival-cruise-promotions'},
+ {id:'group',line:'Carnival',name:'Group of 8 cabins',gives:'One guest’s cruise fare free for every 8 cabins, based on the average fare. Taxes and port fees are still owed.',terms:'At least 8 cabins and 16 guests booked as a group. Ask before anyone books alone.',until:'',sails:'',from:'Military Cruise Deals',url:'https://www.militarycruisedeals.com/carnival-cruise-military-discount/'},
+ {id:'military',line:'Carnival',name:'Military rate',gives:'A lower fare for active, retired, reserve and National Guard members and veterans.',terms:'Proof of service is needed. One cabin per member, who must sail in it. Not for group bookings.',until:'',sails:'',from:'Military Cruise Deals',url:'https://www.militarycruisedeals.com/carnival-cruise-military-discount/'}]};
+
 const COVERS=['coast','beach','sea','miami','nassau','palm','lake','cabin'];
 
 // Changes waiting for a yes before the live site is touched.
 const QUEUE=[
+ {id:'plus',name:'Plus ones',about:'You set how many guests each person may bring. Their guests count in every split and total.'},
+ {id:'vifp',name:'Carnival guest number',about:'Each person adds it when they join. Only they and you can see it.'},
+ {id:'tipdays',name:'Gratuities by room and nights',about:'$17 a day in a standard room and $19 in a suite, for every night and guest.'},
+ {id:'offers',name:'Offers you pick for the group',about:'Current offers with their source. Only the ones you turn on are shown.'},
+ {id:'payme',name:'Ways to pay you',about:'Buttons for your own payment accounts. You confirm what arrived.'},
  {id:'look',name:'The look from your video',about:'Sage background, white cards, green route dots, a light map and a trip calendar on every page.'},
  {id:'pin',name:'A PIN for each traveler',about:'They type six digits at the top left and see the trip as themselves.'},
  {id:'pinpage',name:'Your private PIN page',about:'Only you can open it. You set, change or turn off each PIN there.'},

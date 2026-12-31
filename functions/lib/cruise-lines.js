@@ -81,8 +81,8 @@ export function carnivalRooms(ship, lists, soldOut, s) {
       rooms.push({
         code: t.code, category: CATEGORY[code(t).slice(0, 2)], name: t.isGtee ? CATEGORY[code(t).slice(0, 2)] + ' stateroom' : strip(t.name), description: strip(t.description) || null, sold_out: false, available: true, assigned: !!t.isGtee,
         price: fare(t.price, currency, adds ? true : null, s.guests), total: total > 0 ? { amount_cents: total, currency, guests: s.guests } : null, guest_fares: adds ? each : null,
-        // Fare plus taxes_fees is what each guest pays; gratuity and insurance are optional extras Carnival prices for this room.
-        guest_costs: adds ? each.map((sum, i) => ({ fare: sum - Math.round(tax * 100), taxes_fees: Math.round(tax * 100), gratuity: cents(guests[i]?.gratuity), insurance: cents(guests[i]?.insurance) })) : null,
+        // Fare plus taxes_fees is what each guest pays. cruise_fees is the part of that fare Carnival lists as required cruise fees and expenses; gratuity and insurance are optional extras Carnival prices for this room.
+        guest_costs: adds ? each.map((sum, i) => ({ fare: sum - Math.round(tax * 100), taxes_fees: Math.round(tax * 100), gratuity: cents(guests[i]?.gratuity), insurance: cents(guests[i]?.insurance), ...(cents(guests[i]?.cruiseFeesAndExpenses) && { cruise_fees: cents(guests[i].cruiseFeesAndExpenses) }) })) : null,
         gratuities: money(guests[0]?.gratuity, currency, 'per_person'), insurance: money(guests[0]?.insurance, currency, 'per_person'),
         deposit: detail?.deposit > 0 ? { ...money(detail.deposit, currency, 'total'), occupancy: s.guests } : null, images: picture(t.image?.src)
       });
