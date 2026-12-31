@@ -8,11 +8,13 @@ One release updates everything. The website, the Android app, and copies install
 1. Change `planner/`.
 2. `node release/stamp.mjs`, then commit what it wrote. The check on the pull request fails if this was skipped.
 3. Push the test site branch and look at it, or open the Getaway test app.
-4. After approval, put the same commit on the live site.
+4. After approval, put the same commit on `development/independent-cloudflare-supabase` (developer page), check it, then on `live`.
+
+The live address is the Cloudflare Worker `gataway`, which runs `release/live-worker.js` and shows the Pages project `getaway-live` (production branch `live`, whole repository, no build).
 
 People get it the next time they open or return to the app. If they have already touched the screen, they are asked first. A release that has only partly arrived is never shown, and only changed files are downloaded.
 
-To undo a release, put the previous commit back on the live site.
+To undo a release, put the previous commit back on `live`.
 
 ## Android change (needs a new app file)
 Only for changes in `android/`. Raise `versionCode` and `versionName` in `android/app/build.gradle`, then:
