@@ -1,7 +1,14 @@
 {
 const $=s=>document.querySelector(s),KEY='getaway-v5';
 const load=()=>{try{const s=JSON.parse(localStorage.getItem(KEY));if(s?.v===5&&Array.isArray(s.trips)&&s.people?.[HOST])return s}catch{}return SEED()};
-let S=load(),screen='home',day=null,sheet=null,F=null,size='fit',joinDone=false,lastTotal={};
+let scale=1,S=load(),screen='home',day=null,sheet=null,F=null,size='fit',joinDone=false,lastTotal={},saved=null,editPin=null,calOff=0;
+let role=null;try{role=sessionStorage.getItem(KEY+'-role')}catch{}
+// 'host' is the organizer. Anyone else is the traveler whose PIN was typed.
+const setRole=r=>{role=r;try{r?sessionStorage.setItem(KEY+'-role',r):sessionStorage.removeItem(KEY+'-role')}catch{}};
+// The site's sign-in calls this when the organizer's account is open.
+window.asHost=()=>{setRole('host');if(!S.people[S.me])S.me=HOST;door(false);paint()};
+const traveler=()=>!!role&&role!=='host';
+const keeper=()=>role==='host'&&S.me===HOST;
 const fill=()=>{for(const k in PEOPLE)delete PEOPLE[k];Object.keys(S.people).sort((a,b)=>S.people[a].n-S.people[b].n||(a<b?-1:1)).forEach((id,i)=>PEOPLE[id]={name:S.people[id].name,n:i,tone:TONES[i%TONES.length]})};fill();
 const keepLocal=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch{}};
 const save=()=>{fill();keepLocal();store.changed()};
@@ -34,6 +41,7 @@ const far=(u,alt='')=>`<img data-far src="${esc(u)}" alt="${esc(alt)}" loading="
 const pic=(ref,x,name,cls='')=>{const a=okPics(x);return a.length?`<button type="button" class="pic ${cls}" data-a="look" data-v="${esc(ref)}" aria-label="${a.length>1?'See '+a.length+' pictures of ':'See the picture of '}${esc(name)}">${far(a[0])}${a.length>1?`<span>${a.length}</span>`:''}</button>`:''};
 const thumb=i=>photo(i.img)||(okPics(i)[0]&&far(okPics(i)[0]))||`<span class="blank ${TINT[i.kind]}">${ic(KIND[i.kind][0])}</span>`;
 const btn=(a,v,label,c='',icon='')=>`<button class="btn ${c}" data-a="${a}" data-v="${esc(v)}" ${/danger/.test(c)?'data-sure':''}>${icon?ic(icon):''}<span>${label}</span></button>`;
+const btnRound=(a,v,i,l)=>`<button class="round" data-a="${a}" data-v="${esc(v)}" aria-label="${l}">${ic(i)}</button>`;
 const estTag='<span class="est">Estimate</span>';
 
 // An activity nobody has added yet is only an option, so it is browsed by port and never counts as open work.
@@ -76,17 +84,20 @@ const V={
 home(t){
   const n=left(t),ls=linesFor(t,S.me),tot=sum(ls),ids=inIds(t),fl=t.items.filter(i=>i.kind==='flight').slice(0,2),todo=boss()?[...myTodos(t).filter(x=>x[0]==='item'),...todos(t)]:myTodos(t);
   const real=t.items.filter(i=>!idle(t,i)),ok=real.filter(i=>i.confirmed).length;
+  const all=mineTrips(),at=all.indexOf(t),first=todo[0];
   return`<div class="bento">
-  <section class="hero">${photo(t.img)}<div class="heroTop">${switcher()}<span class="row tight">${faces(ids,4)}${boss()?`<button class="round glass" data-a="editTrip" aria-label="Edit trip">${ic('pencil')}</button>`:''}</span></div><div class="heroText"><h1>${esc(t.name)}</h1><p>${esc([t.place,t.start&&range(t.start,t.end)].filter(Boolean).join(', '))||'Place and dates not set yet'}</p></div></section>
-  <section class="tile count sun">${n==null?'<strong class="big none">No dates yet</strong><p>Add them to start the countdown.</p>':n>0?`<strong class="big">${n}</strong><p>${n===1?'day':'days'} to go</p>`:n>-Math.max(1,daysBetween(t.start,t.end))?'<strong class="big">Now</strong><p>The trip is on</p>':'<strong class="big">Done</strong><p>Hope it was a good one</p>'}
+  <section class="hero">${photo(t.img)}<div class="heroTop">${switcher()}<span class="row tight">${faces(ids,4)}${boss()?`<button class="round glass" data-a="editTrip" aria-label="Edit trip">${ic('pencil')}</button>`:''}</span></div><div class="heroText">${traveler()?`<p class="hi">Hello, ${esc(who(S.me).name)}</p>`:''}<h1>${esc(t.name)}</h1><p>${esc([t.place,t.start&&range(t.start,t.end)].filter(Boolean).join(', '))||'Place and dates not set yet'}</p>${all.length>1?`<div class="stops" aria-hidden="true">${all.map(x=>`<i class="${x===t?'on':''}"></i>`).join('')}</div>`:''}</div>${all.length>1?`<div class="turn">${btnRound('trip',all[(at-1+all.length)%all.length].id,'arrow-left','Previous trip')}${btnRound('trip',all[(at+1)%all.length].id,'arrow-right','Next trip')}</div>`:''}</section>
+  ${first?`<button class="coupon" data-a="${first[0]}" data-v="${esc(first[1])}"><span><small>Next up</small><b>${esc(first[2])}</b></span><span class="stub">Open</span></button>`:''}
+  <section class="tile cal">${calendar(t)}</section>
+  <section class="tile count">${n==null?'<strong class="big none">No dates yet</strong><p>Add them to start the countdown.</p>':n>0?`<strong class="big">${n}</strong><p>${n===1?'day':'days'} to go</p>`:n>-Math.max(1,daysBetween(t.start,t.end))?'<strong class="big">Now</strong><p>The trip is on</p>':'<strong class="big">Done</strong><p>Hope it was a good one</p>'}
     ${real.length?`<div class="ticks" aria-hidden="true">${real.map(i=>`<i class="${i.confirmed?'on':''}"></i>`).join('')}</div><small>${ok} of ${real.length} prices confirmed</small>`:''}</section>
-  <section class="tile mine"><h2>Your share</h2><strong class="big num" data-n="${tot}">${money(tot)}</strong>${ls.some(l=>l.est&&l.amount)?'<span class="est">Includes estimates</span>':''}${gaps(ls)?`<p class="hint">${plural(gaps(ls),'price')} still to come</p>`:''}${tot?stack(ls)+key(ls):'<p class="hint gap">Add bookings with prices to see your part here.</p>'}${btn('go','share','See the receipt','soft')}</section>
+  <section class="tile mine"><h2>Your share</h2><strong class="big num" data-n="${tot}">${money(tot)}</strong>${ls.some(l=>l.est&&l.amount)?'<span class="est">Includes estimates</span>':''}${gaps(ls)?`<p class="hint">${plural(gaps(ls),'price')} still to come</p>`:''}${tot?stack(ls)+key(ls):'<p class="hint gap">Add bookings with prices to see your part here.</p>'}${btn('go','share','See the receipt','ink')}</section>
   <section class="tile route">${mapHTML(t)}<div class="routeBar glass">${placesOf(t).length?`<b>${plural(placesOf(t).length,'stop')}</b><span>${esc(placesOf(t).join(', '))}</span>`:'<b class="grow">No places yet</b>'}<button class="round" data-a="go" data-v="days" aria-label="Open day by day">${ic('arrow-right')}</button></div></section>
-  <section class="tile fly plum"><h2>${ic('plane')}Flights</h2>${fl.length?fl.map(f=>`<button class="plain wide" data-a="item" data-v="${f.id}"><span class="leg"><small>${[wd(f.start),esc(f.startTime)].filter(Boolean).join(', ')}</small><b>${esc(f.from)}</b>${ic('arrow-right')}<b>${esc(f.to)}</b></span>${f.end&&f.end!==f.start?`<span class="leg"><small>${[wd(f.end),esc(f.endTime)].filter(Boolean).join(', ')}</small><b>${esc(f.to)}</b>${ic('arrow-right')}<b>${esc(f.from)}</b></span>`:''}</button>`).join(''):`<p>No flights added.</p>${boss()?btn('add','flight','Add a flight','clear'):''}`}</section>
-  <section class="tile todo dark"><h2>Still open</h2>${todo.length?`<ul>${todo.slice(0,5).map(([a,v,l])=>`<li><button data-a="${a}" data-v="${esc(v)}"><i></i><span>${esc(l)}</span>${ic('chevron-right')}</button></li>`).join('')}</ul>${todo.length>5?`<small>and ${todo.length-5} more</small>`:''}`:'<p>Nothing is waiting on you.</p>'}</section>
-  <section class="tile next"><h2>First days</h2>${t.days.length?`<ol>${t.days.slice(0,3).map(d=>`<li><button data-a="day" data-v="${d.day}"><span class="pill">Day ${d.day}</span><b>${esc(dayName(d))}</b><small>${esc(times(d))||fd(d.date)}</small></button></li>`).join('')}</ol>`:'<p>Days appear once a trip has dates.</p>'}</section>
+  <section class="tile fly"><h2>${ic('plane')}Flights</h2>${fl.length?fl.map(f=>`<button class="plain wide" data-a="item" data-v="${f.id}"><span class="leg"><small>${[wd(f.start),esc(f.startTime)].filter(Boolean).join(', ')}</small><b>${esc(f.from)}</b>${ic('arrow-right')}<b>${esc(f.to)}</b></span>${f.end&&f.end!==f.start?`<span class="leg"><small>${[wd(f.end),esc(f.endTime)].filter(Boolean).join(', ')}</small><b>${esc(f.to)}</b>${ic('arrow-right')}<b>${esc(f.from)}</b></span>`:''}</button>`).join(''):`<p>No flights added.</p>${boss()?btn('add','flight','Add a flight','soft mt'):''}`}</section>
+  <section class="tile todo"><h2>Still open</h2>${todo.length?`<ul>${todo.slice(0,5).map(([a,v,l])=>`<li><button data-a="${a}" data-v="${esc(v)}"><i></i><span>${esc(l)}</span>${ic('chevron-right')}</button></li>`).join('')}</ul>${todo.length>5?`<small>and ${todo.length-5} more</small>`:''}`:'<p>Nothing is waiting on you.</p>'}</section>
+  <section class="tile next"><h2>First days</h2>${t.days.length?`<ol>${t.days.slice(0,4).map(d=>`<li><small>${fd(d.date,{weekday:'short'})} ${pd(d.date).getDate()}</small><i class="node"></i><button data-a="day" data-v="${d.day}"><b>${esc(dayName(d))}</b><small>${esc(times(d))||'All day'}</small></button></li>`).join('')}</ol>`:'<p>Days appear once a trip has dates.</p>'}</section>
   </div>
-  <section class="others"><h2>Your trips</h2><div class="trips">${mineTrips().map(x=>`<button class="trip" data-a="trip" data-v="${x.id}" ${x.id===t.id?'aria-current="true"':''}>${photo(x.img)}<span><b>${esc(x.name)}</b><small>${range(x.start,x.end)}</small></span></button>`).join('')}<button class="trip new" data-a="newTrip">${ic('plus')}<span><b>New trip</b><small>Name, dates and people</small></span></button></div></section>
+  <section class="others"><h2>Your trips</h2><div class="trips">${mineTrips().map(x=>`<button class="trip" data-a="trip" data-v="${x.id}" ${x.id===t.id?'aria-current="true"':''}>${photo(x.img)}<span><b>${esc(x.name)}</b><small>${range(x.start,x.end)}</small></span></button>`).join('')}${role&&role!=='host'?'':`<button class="trip new" data-a="newTrip">${ic('plus')}<span><b>New trip</b><small>Name, dates and people</small></span></button>`}</div></section>${role&&role!=='host'?btn('door','','Sign out','card2 mt','log-out'):''}
   <p class="note"><span id="saved">${SAID[store.st.state]}</span> Cover photos from Unsplash. Map from Mapzen terrain tiles, with data from NOAA ETOPO1, USGS and others.</p>`},
 
 plan(t){
@@ -102,9 +113,9 @@ days(t){
 crew(t){
   const by=s=>folk(t).filter(p=>t.people[p].status===s),row=p=>{const q=t.people[p],tot=q.status==='out'?0:totalFor(t,p),see=boss()||p===S.me;return`<li><button data-a="person" data-v="${p}">${face(p,'lg')}<span class="grow"><b>${esc(nameOf(p))}</b><small>${p===t.owner?'Organizer':q.status==='in'?esc(roomOf(t,p)):{maybe:'Thinking about it',asked:'Invited, no answer yet',out:'Not coming'}[q.status]}</small></span>${see&&q.status==='in'?`<span class="pay"><b>${money(q.paid)}</b><small>of ${money(tot)}</small></span>`:''}${see&&q.status==='in'?`<span class="meter"><i style="width:${Math.min(100,q.paid/(tot||1)*100)}%"></i></span>`:''}${ic('chevron-right')}</button></li>`};
   const paid=inIds(t).reduce((a,p)=>a+t.people[p].paid,0),g=groupTotal(t);
-  return top('Crew',people(by('in').length)+' in')+`<div class="two"><div>${[['in','Going'],['maybe','Maybe'],['asked','Waiting to hear'],['out','Not coming']].map(([s,l])=>by(s).length?`<section class="panel"><h2>${l}</h2><ul class="people">${by(s).map(row).join('')}</ul></section>`:'').join('')}</div>
-  <aside>${boss()?`<section class="panel invite"><h2>Add someone</h2><form id="peopleForm">${asks(t)}<div class="foot2"><button class="btn ink">Add to trip</button></div></form><p class="hint">Invite links start working when this goes live. Until then, open a name and choose See what they see.</p></section>`:''}
-  ${boss()?`<section class="tile dark coll"><h2>Collected so far</h2><strong class="big">${money(paid)}</strong><p>of ${money(g)} for ${by('in').length} going</p><div class="meter wide"><i style="width:${Math.min(100,paid/(g||1)*100)}%"></i></div></section>`:''}</aside></div>`},
+  return top('Crew',people(by('in').length)+' in',keeper()?btn('go','pins','Share','card2','send'):'')+`<div class="two"><div>${[['in','Going'],['maybe','Maybe'],['asked','Waiting to hear'],['out','Not coming']].map(([s,l])=>by(s).length?`<section class="panel"><h2>${l}</h2><ul class="people">${by(s).map(row).join('')}</ul></section>`:'').join('')}</div>
+  <aside>${boss()?`<section class="panel invite"><h2>Add someone</h2><form id="peopleForm">${asks(t)}<div class="foot2"><button class="btn ink">Add to trip</button></div></form><p class="hint">Then open Share and send them the link. They pick their name and make their own PIN.</p></section>`:''}
+  ${boss()?`<section class="tile coll"><h2>Collected so far</h2><strong class="big">${money(paid)}</strong><p>of ${money(g)} for ${by('in').length} going</p><div class="meter wide"><i style="width:${Math.min(100,paid/(g||1)*100)}%"></i></div></section>`:''}</aside></div>`},
 
 share(t){
   const ls=linesFor(t,S.me),ids=inIds(t),q=me(),left_=sum(ls)-(q?.paid||0);
@@ -116,16 +127,35 @@ join(t){
   const ls=linesFor(t,S.me),tot=sum(ls),c=t.items.find(i=>i.kind==='cruise'),shared=t.items.filter(i=>['stay','car','flight','other'].includes(i.kind)),acts=t.items.filter(i=>i.kind==='activity'),ids=inIds(t).filter(p=>p!==S.me);
   if(joinDone)return`<div class="done"><div class="doneText"><h1>You are in, ${esc(who(S.me).name)}</h1><p>${esc(who(t.owner).name)} can see your choices. This is what you will be covering.</p>${btn('go','home','Open the trip','ink','arrow-right')}</div><div class="printer print"><div class="slot"></div><div class="paperWrap">${receipt(t,S.me)}</div></div></div>`;
   const missing=c&&c.rooms.some(r=>r.price!=null)&&joins(t,S.me,c)&&!pick(t,S.me,c.id)?.room;
-  return`<div class="invitePage"><section class="cover">${photo(t.img)}${S.trips.some(x=>isIn(x,S.me))?btn('mine','','Your trips','glass back','arrow-left'):''}<p>${esc(who(t.owner).name)} invited you</p><h1>${esc(t.name)}</h1></section>
+  return`<div class="invitePage"><section class="cover">${photo(t.img)}${S.trips.some(x=>isIn(x,S.me))?btn('mine','','Your trips','glass back','arrow-left'):''}<p>Hello, ${esc(who(S.me).name)}. ${esc(who(t.owner).name)} invited you</p><h1>${esc(t.name)}</h1></section>
   <section class="facts"><div><small>When</small><b>${range(t.start,t.end)}${t.start?', '+pd(t.start).getFullYear():''}</b></div><div><small>Where</small><b>${esc(t.place)||'Not set yet'}</b></div><div><small>Going</small><b class="who">${faces(ids)}${people(ids.length)}</b></div></section>
   <div class="two joinGrid"><div>
   ${t.items.length?'':`<section class="block"><h2>Nothing booked yet</h2><p>${esc(who(t.owner).name)} is still adding bookings. You can say you are in now and see your costs as they are added.</p></section>`}
   ${c?`<section class="block"><h2>Pick your stateroom</h2><p>Fares are per person with two in a room.</p>${roomPicker(t,c)}</section>`:''}
   ${shared.length?`<section class="block"><h2>What you will share</h2><ul class="toggles">${shared.map(i=>`<li>${thumb(i)}<span class="grow"><b>${esc(i.name)}</b><small>${esc(KIND[i.kind][1])}${i.start?', '+range(i.start,i.end):''}</small></span><span class="amt">${joins(t,S.me,i)?money(linesFor(t,S.me).find(l=>l.id===i.id)?.amount)||'No price yet':'Not included'}</span>${toggle(t,i)}</li>`).join('')}</ul></section>`:''}
   ${acts.length?`<section class="block"><h2>Add an activity</h2>${(row=>acts.length>MANY?byPort('join',acts,row):row(acts))(xs=>`<ul class="toggles">${xs.map(i=>`<li data-a="item" data-v="${i.id}">${thumb(i)}<button class="grow plain" data-a="item" data-v="${i.id}"><b>${esc(i.name)}</b><small>${esc([i.place,fd(i.start)].filter(Boolean).join(', '))}</small></button><span class="amt">${money(itemTotal(i))||'No price yet'}</span>${toggle(t,i)}</li>`).join('')}</ul>`)}</section>`:''}
-  </div><aside class="stick">${receipt(t,S.me,true)}</aside></div>
+  </div><aside class="stick">${receipt(t,S.me,true)}${traveler()?`<button class="textBtn" data-a="door">Not ${esc(who(S.me).name)}? Sign out</button>`:''}</aside></div>
   <div class="yes glass"><div><small>${missing?'So far':'You would pay'}</small><strong class="num" data-n="${tot}">${money(tot)}</strong></div><button class="btn soft" data-a="status" data-v="maybe">Maybe</button><button class="btn ink" data-a="yes">I'm in</button></div></div>`}
 };
+// Share links by trip: undefined until asked for, then the link, or empty when it could not be made.
+const links={},getLink=async(id,fresh)=>{links[id]=links[id]||null;try{links[id]=await pins.link(id,fresh)}catch{links[id]=links[id]||''}};
+// Only the organizer reaches this page, and only while viewing as themselves.
+V.pins=t=>{
+  const all=folk(t).filter(p=>p!==HOST),n=all.filter(p=>pins.has(p)).length;
+  const u=links[t.id];if(!(t.id in links)&&pins.link)getLink(t.id).then(()=>screen==='pins'&&!editPin&&paint());
+  return top('Share','Only you can open this page')+`<div class="two"><div><section class="panel share"><h2>Invite the crew</h2><p>Send one link to everyone. Each person picks their name, makes their own PIN, and sees only the trips they are on.</p>${pins.link?u?`<div class="linkBox"><input id="link" readonly value="${esc(u)}" aria-label="Share link"><button class="round" data-a="copyLink" aria-label="Copy link">${ic('copy')}</button></div><div class="foot2">${btn('shareLink','','Share the link','ink','send')}${btn('newLink','','Make a new link','danger')}</div>`:`<p class="hint" role="status">${u===''?'The link is not ready. Check your connection, then open this page again.':'Getting the link'}</p>`:`<div class="foot2">${btn('tryJoin','','See what they see','ink','eye')}</div><p class="hint">This preview is private to you, so its link cannot be sent. The link appears here on the real page.</p>`}</section><section class="panel pinList">${all.length?`<h2>${n} of ${all.length} joined</h2><ul>${all.map(p=>{
+    const on=pins.has(p),ed=editPin===p,ok=saved?.p===p;
+    return`<li><div class="row">${face(p,'lg')}<span class="grow"><b>${esc(who(p).name)}</b><small>${on?'Joined '+new Date(pins.when(p)).toLocaleDateString('en-US',{month:'short',day:'numeric'}):'No PIN yet'}</small></span>${ed?'':btn('editPin',p,on?'Reset PIN':'Set PIN','soft')}</div>
+    ${ed?`<form id="newPin" novalidate><label class="pin" for="setPin"><span class="sr">New PIN for ${esc(who(p).name)}</span><input id="setPin" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" aria-describedby="setMsg"><span class="dots" aria-hidden="true">${'<i></i>'.repeat(6)}</span></label><p id="setMsg" role="status">Six digits for ${esc(who(p).name)}</p><div class="foot2"><button class="btn ink">Save PIN</button>${btn('rollPin','','Pick one for me','soft','dices')}${on?btn('dropPin',p,'Turn off PIN','danger'):''}${btn('editPin','','Cancel','soft')}</div></form>`:''}
+    ${ok&&!ed?`<div class="fresh"><p><b>${saved.show?saved.pin.slice(0,3)+' '+saved.pin.slice(3):'Saved and hidden'}</b><small>Send it to ${esc(who(p).name)} before you leave this page.</small></p><div class="foot2">${btn('showPin','',saved.show?'Hide':'Show','soft','eye')}${btn('copyPin','','Copy message','soft','copy')}</div></div>`:''}</li>`}).join('')}</ul>`:`<h2>Nobody to give a PIN to yet</h2><p class="hint gap">Add the people on this trip first.</p>${btn('go','crew','Open Crew','ink')}`}</section></div>
+  <aside><section class="panel"><h2>How PINs work</h2><dl class="how"><div><dt>They make their own</dt><dd>A PIN is hidden the moment it is saved. Nobody can read it later, including you.</dd></div><div><dt>If someone forgets theirs</dt><dd>Tap Reset PIN and turn it off. They open the link again and make a new one.</dd></div><div><dt>If the link gets out</dt><dd>Make a new link. People who already joined keep their PIN.</dd></div><div><dt>Where they type it</dt><dd>At the top left of the sign-in page.</dd></div></dl>${pins.link?'':btn('door','','See the sign-in page','soft')}</section></aside></div>`};
+// The month around the trip, with its days joined like stops on a route.
+function calendar(t){
+  if(!t.start)return`<h2>Calendar</h2><p class="hint gap">Trip days show here once the dates are set.</p>${boss()?btn('editTrip','','Add dates','ink','calendar-days'):''}`;
+  const s=pd(t.start),m0=new Date(s.getFullYear(),s.getMonth()+calOff,1),from=new Date(m0);from.setDate(1-m0.getDay());const n=daysBetween(t.start,t.end),iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+  const cells=Array.from({length:42},(_,i)=>{const d=new Date(from);d.setDate(d.getDate()+i);const k=iso(d),day=t.days.find(x=>x.date===k),on=k>=t.start&&k<=t.end,end=k===t.start||k===t.end;
+    const c=`${d.getMonth()===m0.getMonth()?'':'off'} ${on?'on':''} ${end?'end':''} ${on&&k>t.start?'l':''} ${on&&k<t.end?'r':''}`;return on&&day?`<button class="${c}" data-a="day" data-v="${day.day}" aria-label="${wd(k)}, day ${day.day}"><span>${d.getDate()}</span></button>`:`<span class="${c}"><span>${d.getDate()}</span></span>`});
+  return`<div class="row"><h2>${m0.toLocaleDateString('en-US',{month:'long',year:'numeric'})}</h2><small class="nights">${plural(n,'night')}</small><span class="row tight">${btnRound('cal',-1,'arrow-left','Previous month')}${btnRound('cal',1,'arrow-right','Next month')}</span></div><div class="grid7"><span class="dow" aria-hidden="true">${['S','M','T','W','T','F','S'].map(x=>`<i>${x}</i>`).join('')}</span>${cells.join('')}</div>`}
 const roomOf=(t,p)=>{const c=t.items.find(i=>i.kind==='cruise');if(!c||!joins(t,p,c))return'Going';const k=pick(t,p,c.id)||{},r=c.rooms.find(x=>x.id===k.room);return r?r.name+(k.mate&&k.mate!=='solo'?' with '+nameOf(k.mate).replace('You','you'):k.mate==='solo'?', alone':', needs a roommate'):'No stateroom yet'};
 const dayName=d=>d.place||d.note||'Nothing planned yet';
 const dayPic=d=>/\bat sea\b/i.test(d.place+' '+d.note)?'sea':{Miami:'miami',Nassau:'nassau'}[findPlace(d.place)];
@@ -167,7 +197,7 @@ item({id}){
   ${own?`<h3>${it.kind==='cruise'?'Fares per person':'Price'}</h3><div class="fields">${it.kind==='cruise'?roomFields(it.rooms)+fld('taxes','Taxes, only if not in the fares',it.taxes==null?'':it.taxes/100,'money')+fld('finalDue','Final payment due',it.finalDue||'','date')+extraFields(it):fld('amount','Amount',it.price?.amount==null?'':it.price.amount/100,'money')+basis(it.price?.basis||'total',it.kind)}</div>${it.kind==='cruise'?btn('addRoom',it.id,'Add a room type','soft mt','plus'):''}<div class="foot2">${btn('confirm',it.id,it.confirmed?'Save price':'Confirm price','ink','check')}${btn('remove',it.id,'Remove booking','danger','trash-2')}</div>`:`<div class="row priceRow"><strong>${priceLabel(it)}</strong>${it.confirmed?`<span class="ok">${ic('check')}Confirmed</span>`:estTag}</div>`}`},
 person({id}){
   const t=T(),q=t?.people[id];if(!q)return'';const tot=totalFor(t,id),see=boss()||id===S.me;
-  return head(id===S.me?'You':who(id).name)+`<div class="chips">${[['in','In'],['maybe','Maybe'],['out','Not coming']].map(([s,l])=>`<button class="chip" data-a="setStatus" data-v="${id}|${s}" aria-pressed="${q.status===s}" ${see?'':'disabled'}>${l}</button>`).join('')}</div>${see&&q.status!=='out'?receipt(t,id)+(boss()?`<h3>Record a payment</h3><div class="fields">${fld('pay','Amount received',tot-q.paid>0?(tot-q.paid)/100:'','money')}</div><div class="foot2">${btn('pay',id,'Save payment','ink','check')}${q.paid?btn('unpay',id,'Clear payments','danger'):''}</div>`:''):''}${boss()?`<h3>${id===S.me?'Your name':'Name'}</h3><div class="fields one">${fld('pName','Shown to everyone',who(id).name)}</div><div class="foot2">${btn('rename',id,'Save name','soft','check')}${id===S.me?'':btn('viewAs',id,'See what they see','soft','eye')}${id===t.owner?'':btn('drop',id,'Remove from trip','danger','trash-2')}</div>`:''}`},
+  return head(id===S.me?'You':who(id).name)+`<div class="chips">${[['in','In'],['maybe','Maybe'],['out','Not coming']].map(([s,l])=>`<button class="chip" data-a="setStatus" data-v="${id}|${s}" aria-pressed="${q.status===s}" ${see?'':'disabled'}>${l}</button>`).join('')}</div>${see&&q.status!=='out'?receipt(t,id)+(boss()?`<h3>Record a payment</h3><div class="fields">${fld('pay','Amount received',tot-q.paid>0?(tot-q.paid)/100:'','money')}</div><div class="foot2">${btn('pay',id,'Save payment','ink','check')}${q.paid?btn('unpay',id,'Clear payments','danger'):''}</div>`:''):''}${boss()?`<h3>${id===S.me?'Your name':'Name'}</h3><div class="fields one">${fld('pName','Shown to everyone',who(id).name)}</div><div class="foot2">${btn('rename',id,'Save name','soft','check')}${id===S.me?'':btn('viewAs',id,'See what they see','soft','eye')}${keeper()&&id!==HOST?btn('pinFor',id,window.pins?.has(id)?'Change their PIN':'Set their PIN','soft','key-round'):''}${id===t.owner?'':btn('drop',id,'Remove from trip','danger','trash-2')}</div>`:''}`},
 page({id}){
   const t=T(),it=t?.items.find(i=>i.id===id),r=it&&readingOf(it);if(!r)return'';
   const other=r.start&&it.start&&r.start!==it.start,ports=[...new Set(r.exc.map(x=>x.port))],more=it.kind==='cruise'?r.more||[]:[],mine=r.rooms.map(x=>({...x,room:it.rooms?.find(y=>y.id===x.id)}));
@@ -233,7 +263,7 @@ function picSync(){
   return n}
 // Once per visit, reads the links of the open trip that this device has not read yet.
 let caught=false;
-function catchUp(){if(!READ||caught||!T())return;caught=true;(async()=>{for(const u of T().items.filter(i=>i.kind!=='activity').flatMap(linksOf).slice(0,8))await pull(u);if(picSync()){save();paint()}})()}
+function catchUp(){if(!READ||caught||traveler()||!T())return;caught=true;(async()=>{for(const u of T().items.filter(i=>i.kind!=='activity').flatMap(linksOf).slice(0,8))await pull(u);if(picSync()){save();paint()}})()}
 function show(){if(T())paint();if(sheet&&(sheet.k==='item'||sheet.k==='add'))paintSheet()}
 function fromPage(l,r){const d=F.data;for(const f of FIELDS)if(r[f]&&l.given?.[f]&&d[f]===l.given[f]&&F.from[f]===l.site){d[f]=r[f];}
   F.clash.push(...mergeLink(d,F.from,r,l.site,F.edit?'Saved before':'Typed in'));l.page=true;if(F.edit)return;
@@ -271,30 +301,49 @@ const putQ=(id,v)=>{if(v)Q[id]=v;else delete Q[id];try{localStorage.setItem(KEY+
 (async()=>{try{const db=await window.claude?.use?.('db');db?.collection('readings').onSnapshot(s=>{if(s.metadata?.fromCache)return;const o={};s.docs.forEach(d=>{const r=d.data();if(typeof r.url==='string'&&/^https:/.test(r.url)&&['rooms','days','exc'].every(k=>Array.isArray(r[k]))&&r.days.every(x=>isoDate(x.date))&&r.rooms.every(x=>/^\w+$/.test(x.id)))o[readKey(r.url)]=r});R=o;if(T()){paint();if(sheet&&sheet.k!=='page')paintSheet()}},()=>{})}catch{}})();
 
 const NAV=[['home','house','Trip'],['plan','list-checks','Plan'],['days','calendar-days','Days'],['crew','users','Crew'],['share','receipt-text','Costs']];
+const helloAs=()=>role&&role!=='host'?`<p class="hello">Hello, ${esc(who(S.me).name)}</p>`:'';
 function nav(){
   const mine=mineTrips();
-  $('#nav').innerHTML=`<div class="brand">Getaway</div><button class="btn sunny newBtn" data-a="newTrip">${ic('plus')}New trip</button><div class="sideTrips">${mine.length?'<h2>Trips</h2>':''}${mine.map(t=>`<button data-a="trip" data-v="${t.id}" ${t.id===T()?.id?'aria-current="true"':''}>${photo(t.img)}<span><b>${esc(t.name)}</b><small>${range(t.start,t.end)}</small></span></button>`).join('')}</div><div class="tabs">${NAV.map(([k,i,l])=>`<button data-a="go" data-v="${k}" ${k===screen?'aria-current="page"':''}>${ic(i)}<span>${l}</span></button>`).join('')}</div><button class="you" data-a="person" data-v="${S.me}" ${T()?'':'disabled'} aria-label="${esc(who(S.me).name)}">${face(S.me)}<span>${esc(who(S.me).name)}</span></button>`}
+  $('#nav').innerHTML=`<div class="brand">Getaway${helloAs()}</div>${role&&role!=='host'?'':`<button class="btn sunny newBtn" data-a="newTrip">${ic('plus')}New trip</button>`}<div class="sideTrips">${mine.length?'<h2>Trips</h2>':''}${mine.map(t=>`<button data-a="trip" data-v="${t.id}" ${t.id===T()?.id?'aria-current="true"':''}>${photo(t.img)}<span><b>${esc(t.name)}</b><small>${range(t.start,t.end)}</small></span></button>`).join('')}</div><div class="tabs"><i class="lens still"></i>${NAV.map(([k,i,l])=>`<button data-a="go" data-v="${k}" ${k===screen?'aria-current="page"':''}>${ic(i)}<span>${l}</span></button>`).join('')}${keeper()&&T()?`<button class="only" data-a="go" data-v="pins" ${screen==='pins'?'aria-current="page"':''}>${ic('send')}<span>Share</span></button>`:''}</div><button class="you" data-a="person" data-v="${S.me}" ${T()?'':'disabled'} aria-label="${esc(who(S.me).name)}">${face(S.me)}<span>${esc(who(S.me).name)}</span></button>`}
 function bar(){
   const c=QUEUE.filter(q=>!Q[q.id]?.verdict).length;
   $('#viewer').innerHTML=Object.keys(PEOPLE).map(p=>`<option value="${p}" ${p===S.me?'selected':''}>${esc(who(p).name)}${T()?.owner===p?' (organizer)':T()?.people[p]?.status==='asked'?' (invited)':''}</option>`).join('');
   $('.sizes').innerHTML=[['fit','maximize','This screen'],['phone','smartphone','Phone'],['tablet','tablet','Tablet'],['desktop','monitor','Desktop']].map(([k,i,l])=>`<button data-a="size" data-v="${k}" aria-pressed="${k===size}" aria-label="${l}" title="${l}">${ic(i)}</button>`).join('');
-  $('#queueBtn').innerHTML=`<span>Next update</span><b>${c||'✓'}</b>`;$('#queueBtn').setAttribute('aria-label',c?`Next update, ${c} to review`:'Next update, all reviewed')}
+  $('#doorBtn').hidden=READ_;$('#queueBtn').innerHTML=`<span>Next update</span><b>${c||'✓'}</b>`;$('#queueBtn').setAttribute('aria-label',c?`Next update, ${c} to review`:'Next update, all reviewed')}
 
 function rolls(root){root.querySelectorAll('.num').forEach((el,i)=>{const n=+el.dataset.n,k=screen+S.me+S.trip+(root.id)+i,from=lastTotal[k];lastTotal[k]=n;if(from==null||from===n||matchMedia('(prefers-reduced-motion:reduce)').matches)return;const t0=performance.now(),f=x=>{const p=Math.min(1,(x-t0)/260);el.textContent=p<1?money(Math.round((from+(n-from)*(1-(1-p)**3))/100)*100):money(n);if(p<1)requestAnimationFrame(f)};requestAnimationFrame(f)})}
 const mark=()=>{const a=document.activeElement;return a?.id?'#'+CSS.escape(a.id):a?.dataset?.a?`[data-a="${a.dataset.a}"][data-v="${CSS.escape(a.dataset.v||'')}"]`:null};
 let shown='';
 function blankSlate(){
   const host=S.me===HOST,wait=store.st.state==='waiting',m=$('#main');$('#app').dataset.screen='start';$('#app').classList.remove('bare');shown='';
-  m.innerHTML=`<section class="hero start">${photo('coast')}<div class="heroText"><h1>${host?'Where to first?':esc(who(S.me).name)+' has no trips yet'}</h1><p>${wait?'Looking for your saved trips.':host?'Name a trip, add who is coming, then put in what you are booking.':'Add them to a trip, or switch back at the top.'}</p>${host&&!wait?btn('newTrip','','New trip','sunny','plus'):''}</div></section><p class="note"><span id="saved">${SAID[store.st.state]}</span> Photo from Unsplash.</p>`;nav();bar()}
+  m.innerHTML=`<section class="hero start">${photo('coast')}<div class="heroText"><h1>${host?'Where to first?':traveler()?'Hello, '+esc(who(S.me).name):esc(who(S.me).name)+' has no trips yet'}</h1><p>${wait?'Looking for your saved trips.':host?'Name a trip, add who is coming, then put in what you are booking.':traveler()?'You are not on a trip right now. Ask the organizer to add you.':'Add them to a trip, or switch back at the top.'}</p>${host&&!wait?btn('newTrip','','New trip','sunny','plus'):traveler()&&!wait?btn('door','','Sign out','sunny','log-out'):''}</div></section><p class="note"><span id="saved">${SAID[store.st.state]}</span> Photo from Unsplash.</p>`;nav();bar()}
 function paint(){
   const t=T();if(!t)return blankSlate();
+  if(screen!=='pins')saved=editPin=null;else if(!keeper())screen='home';
   const v=invited()&&screen!=='join'&&!joinDone?'join':screen;screen=v;
   const at=v+t.id+S.me+joinDone,m=$('#main'),y=at===shown?m.scrollTop:0,f=m.contains(document.activeElement)?mark():null;
-  $('#app').dataset.screen=v;$('#app').classList.toggle('bare',v==='join');
+  $('#app').dataset.screen=v;$('#app').classList.toggle('bare',v==='join');document.body.classList.toggle('asTraveler',!!role&&role!=='host');
   m.innerHTML=V[v](t);m.scrollTop=y;if(f)m.querySelector(f)?.focus({preventScroll:true});
-  nav();bar();rolls(m);maps(at===shown);shown=at;
+  nav();lens();bar();rolls(m);maps(at===shown);shown=at;if(v==='pins')pinDots();
   const h=v==='join'?'invite':v;if(location.hash!=='#'+h)try{history.replaceState(null,'','#'+h)}catch{}
 }
+// The glass lens behind the open tab. It slides to a new tab, and on touch it can be dragged along the bar.
+let lensAt=null;
+const lensTo=(e,b)=>{e.style.width=b.offsetWidth+'px';e.style.height=b.offsetHeight+'px';e.style.transform=`translate(${b.offsetLeft}px,${b.offsetTop}px)`};
+function lens(){const o=$('.only');if(o&&!o.offsetWidth&&screen==='pins')$('.tabs [data-v=crew]').setAttribute('aria-current','page');const e=$('.lens'),b=[...document.querySelectorAll('.tabs [aria-current]')].find(b=>b.offsetWidth)||$('.tabs [aria-current]');if(!e||!b){if(e)e.style.width=0;return}
+  if(lensAt){e.style.cssText=lensAt;e.offsetWidth;e.classList.remove('still')}lensTo(e,b);lensAt=e.style.cssText;if(e.classList.contains('still'))requestAnimationFrame(()=>e.classList.remove('still'))}
+{let grab=null;const nav=$('#nav');
+nav.addEventListener('pointerdown',e=>{const t=e.target.closest('.tabs');if(!t||$('#app').clientWidth>=1080||e.button)return;grab={t,x:e.clientX,id:e.pointerId,moved:false}});
+nav.addEventListener('pointermove',e=>{if(!grab||e.pointerId!==grab.id)return;if(!grab.moved&&Math.abs(e.clientX-grab.x)<8)return;
+  const l=grab.t.querySelector('.lens'),box=grab.t.getBoundingClientRect(),w=l.offsetWidth,x=(e.clientX-box.left)/scale;if(!grab.moved){grab.moved=true;grab.t.setPointerCapture(e.pointerId);l.classList.add('held')}
+  const at=Math.max(4,Math.min(grab.t.offsetWidth-w-4,x-w/2)),v=Math.min(.16,Math.abs(e.movementX||0)*.012);l.style.transform=`translate(${at}px,${l.style.transform.match(/,\s*([\d.]+)px/)?.[1]||5}px) scale(${1.06+v},${1.1-v})`;
+  grab.to=[...grab.t.querySelectorAll('button')].filter(b=>b.offsetWidth).reduce((a,b)=>Math.abs(b.offsetLeft+b.offsetWidth/2-x)<Math.abs(a.offsetLeft+a.offsetWidth/2-x)?b:a)});
+const drop=e=>{const g=grab;grab=null;if(!g?.moved)return;const l=g.t.querySelector('.lens');lensAt=l.style.cssText;l.classList.remove('held');if(e.type==='pointerup'&&g.to){const eat=x=>{x.stopPropagation();x.preventDefault()};addEventListener('click',eat,true);setTimeout(()=>{removeEventListener('click',eat,true);A.go(g.to.dataset.v)},30)}else lens()};
+nav.addEventListener('pointerup',drop);nav.addEventListener('pointercancel',drop)}
+// Light on glass follows the finger or mouse.
+document.addEventListener('pointermove',e=>{const g=e.target.closest?.('.glass,.tabs');if(!g)return;const b=g.getBoundingClientRect();g.style.setProperty('--gx',(e.clientX-b.left)/scale+'px');g.style.setProperty('--gy',(e.clientY-b.top)/scale+'px')},{passive:true});
+// Only Chromium can bend what is behind the glass, so other browsers keep the blur.
+if(navigator.userAgentData?.brands?.some(b=>b.brand==='Chromium'))document.documentElement.classList.add('bend');
 function maps(anim){document.querySelectorAll('[data-map]').forEach(el=>{const old=maps.last;if(anim&&old&&el.closest('.mapPane'))viewOf.set(el,old);drawMap(el,T(),anim);if(el.closest('.mapPane'))maps.last=viewOf.get(el);ro.observe(el)})}
 const ro=new ResizeObserver(es=>es.forEach(e=>{if(e.target.isConnected)T()&&drawMap(e.target,T());else ro.unobserve(e.target)}));
 
@@ -346,9 +395,76 @@ function startLinks(urls){
 function leave(t,p){t.items.filter(i=>i.kind==='cruise').forEach(c=>pick(t,p,c.id)&&setMate(t,c.id,p,null))}
 function ensureMe(t){t.people[S.me]||={status:'asked',paid:0,picks:{}}}
 
+// Draws typed digits into the row of circles over a real number field.
+function pinDots(id){for(const f of document.querySelectorAll(id?'#'+id:'.pin input')){const v=f.value,on=document.activeElement===f;f.nextElementSibling.querySelectorAll('i').forEach((e,i)=>{e.textContent=v[i]||'';e.className=v[i]?'in':on&&i===v.length?'now':''})}}
+const say=(id,m)=>{const e=$('#'+id);if(e)e.textContent=m};
+let checking=false;
+async function tryPin(){
+  const f=$('#pin'),l=f.parentElement,pin=f.value;if(pin.length<6||checking)return;checking=true;say('pinMsg','Checking');
+  let r;try{r=await pins.open(pin)}catch{r={error:'The PIN could not be checked. Check your connection and try again.'}}
+  const p=r.person;if(p&&!pins.finish&&!S.trips.some(t=>t.people[p])){r={error:'That PIN is right, but you are not on a trip yet.'}}
+  if(r.error){l.classList.add('bad');say('pinMsg',r.error);setTimeout(()=>{l.classList.remove('bad');f.value='';checking=false;pinDots('pin')},450);return}
+  l.classList.add('good');say('pinMsg','That is right. Hello, '+(r.name||who(p).name));
+  setTimeout(()=>{checking=false;if(pins.finish)return pins.finish();setRole(p);S.trip=null;view(p);door(false)},1250)}
+// The sign-in page. In the preview the organizer goes straight in; on the site they use their account.
+function door(on){const g=$('#gate');g.hidden=!on;$('#main').inert=$('#nav').inert=on;document.body.classList.toggle('out',on);if(!on)return;const f=$('#pin');f.value='';f.parentElement.className='pin';say('pinMsg','Type your PIN');pinDots('pin');if(!pins.joining)leaveJoin()}
+document.addEventListener('input',e=>{const f=e.target;if(!f.matches('.pin input'))return;f.value=f.value.replace(/\D/g,'').slice(0,6);pinDots(f.id);if(f.id==='pin')tryPin();else if(f.id==='newOwn')ownPin();else say('setMsg','Six digits for '+who(editPin).name)});
+for(const n of['focusin','focusout'])document.addEventListener(n,e=>e.target.matches?.('.pin input')&&setTimeout(()=>pinDots(e.target.id)));
+document.addEventListener('selectionchange',()=>{const f=document.activeElement;if(f?.matches?.('.pin input')&&f.selectionStart!==f.value.length)f.setSelectionRange(f.value.length,f.value.length)});
+$('#hostBtn').addEventListener('click',()=>{if(READ){$('#hostForm').hidden=false;$('#hostBtn').hidden=true;$('#hostForm input').focus();return}setRole('host');S.me=HOST;view(HOST);door(false)});
+// The page a share link opens: pick your name, make a PIN, type it once more.
+let INV=null,joinAs=null,firstPin='',preview=null;
+const leaveJoin=()=>{preview=null;const g=$('#gate');g.classList.remove('joining');$('#join').hidden=true;$('#pinForm').hidden=false;$('.view h1').textContent='Getaway';$('.view p').textContent='Your trip, your room and what you will pay.';$('.view img').src='img/coast.jpg'};
+async function joinPage(){
+  $('#gate').classList.add('joining');$('#pinForm').hidden=true;$('#join').hidden=false;joinStep('wait');
+  try{INV=preview?(t=>({trip:t.name,place:t.place,start:t.start,end:t.end,img:t.img,host:who(t.owner).name,people:folk(t).filter(p=>p!==t.owner&&!pins.has(p)).map(p=>({id:p,name:who(p).name}))}))(S.trips.find(t=>t.id===preview)):await pins.invite()}catch{return joinStep('offline')}
+  if(!INV)return joinStep('gone');
+  $('.view h1').textContent=INV.trip;$('.view p').textContent=[INV.place,INV.start&&range(INV.start,INV.end)].filter(Boolean).join(', ');if(/^\w+$/.test(INV.img||''))$('.view img').src='img/'+INV.img+'.jpg';joinStep('who')}
+function joinStep(k){
+  const have=`<button type="button" class="textBtn" data-a="havePin">I already have a PIN</button>`,h=INV?.host?esc(INV.host):'Someone',steps={wait:'<p role="status">Opening your invitation</p>',
+    offline:`<h2>The invitation did not open</h2><p>Check your connection, then refresh the page.</p>`,
+    gone:`<h2>This link does not work anymore</h2><p>Ask the person who sent it for a new one.</p>${have}`,
+    who:()=>`<h2>Hello! ${h} invited you to ${esc(INV.trip)}</h2>${INV.people.length?`<p>Which one is you?</p><div class="names">${INV.people.map(p=>`<button type="button" class="btn card2" data-a="me" data-v="${esc(p.id)}">${esc(p.name)}</button>`).join('')}</div>`:'<p>Add your name to join.</p>'}<button type="button" class="btn ${INV.people.length?'soft2':'ink'}" data-a="notListed">${INV.people.length?'My name is not here':'Add my name'}</button>${have}`,
+    name:`<h2>What is your name?</h2><form id="joinName" novalidate><label class="fld"><span>Shown to everyone on the trip</span><input id="jName" maxlength="40" autocomplete="name"></label><p class="err" id="joinErr" role="alert"></p><div class="foot2"><button class="btn ink">Next</button>${btn('joinList','','Back','card2')}</div></form>`},x=steps[k];
+  $('#join').innerHTML=typeof x==='function'?x():x;if(k==='name')$('#jName').focus()}
+function joinPin(){firstPin='';$('#join').innerHTML=`<h2>Hello, ${esc(joinAs.name)}</h2><label class="pin" for="newOwn"><span class="sr">Your new 6-digit PIN</span><input id="newOwn" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" aria-describedby="joinMsg"><span class="dots" aria-hidden="true">${'<i></i>'.repeat(6)}</span></label><p id="joinMsg" role="status">Make a six-digit PIN</p><button type="button" class="textBtn" data-a="joinList">That is not me</button>`;$('#newOwn').focus();pinDots('newOwn')}
+const easy=pin=>/^(\d)\1+$/.test(pin)||'01234567890'.includes(pin)||'09876543210'.includes(pin);
+async function ownPin(){
+  const f=$('#newOwn'),l=f.parentElement,pin=f.value;if(pin.length<6||checking)return;
+  const again=(m,shake)=>{checking=true;if(shake)l.classList.add('bad');say('joinMsg',m);setTimeout(()=>{l.classList.remove('bad');f.value='';checking=false;pinDots('newOwn')},shake?450:260)};
+  if(!firstPin){if(easy(pin))return again('That one is easy to guess. Pick another.',1);firstPin=pin;return again('Type it once more')}
+  if(pin!==firstPin){firstPin='';return again('Those two did not match. Make your PIN again.',1)}
+  checking=true;say('joinMsg','Saving your PIN');let r;try{r=preview?await claimHere(pin):await pins.claim(joinAs.id||null,joinAs.id?null:joinAs.name,pin)}catch{r={error:'Your PIN was not saved. Check your connection and try again.'}}
+  if(r.error){firstPin='';checking=false;return again(r.error+' Make your PIN again.',1)}
+  l.classList.add('good');say('joinMsg','You are in, '+(r.name||joinAs.name)+'. Remember your PIN for next time.');
+  setTimeout(()=>{checking=false;if(!preview)return pins.finish();leaveJoin();setRole(r.person);S.trip=null;view(r.person);door(false)},1700)}
+// The artifact has no server, so there the same steps run on its own trips.
+async function claimHere(pin){const t=S.trips.find(t=>t.id===preview);let id=joinAs.id;if(!id){if(folk(t).some(p=>who(p).name.toLowerCase()===joinAs.name.toLowerCase()))return{error:'That name is already on the trip.'};id=uid()}
+  const r=await pins.set(id,pin);if(r.error)return r;if(!joinAs.id){S.people[id]={name:joinAs.name,n:Math.max(...Object.values(S.people).map(p=>p.n))+1};t.people[id]={status:'asked',paid:0,picks:{}};save()}return{person:id,name:joinAs.name}}
+async function savePin(){
+  const p=editPin,pin=val('setPin');if(pin.length<6)return say('setMsg','A PIN needs six digits');
+  if(easy(pin))return say('setMsg','That one is easy to guess. Pick another.');
+  say('setMsg','Saving');let r;try{r=await pins.set(p,pin)}catch{r={error:'The PIN was not saved. Try again.'}}
+  if(r.error)return say('setMsg',r.error);saved={p,pin,show:false};editPin=null;paint();toast(who(p).name+' has a PIN now')}
 const A={
+  door(){if(READ&&traveler())return pins.close();close();setRole(null);joinDone=false;screen='home';S.me=HOST;paint();door(true)},
+  cal(n){calOff+=+n;paint()},
+  editPin(p){editPin=p||null;if(p)saved=null;paint();$('#setPin')?.focus();pinDots()},
+  pinFor(p){close();screen='pins';A.editPin(p)},
+  rollPin(){let x;do{x=String(crypto.getRandomValues(new Uint32Array(1))[0]%1e6).padStart(6,'0')}while(/(\d)\1\1/.test(x));$('#setPin').value=x;pinDots('setPin');say('setMsg','Save it to use it')},
+  async dropPin(p){try{await pins.clear(p)}catch{return say('setMsg','The PIN was not turned off. Try again.')}editPin=null;paint();toast(who(p).name+' can make a new PIN from the link')},
+  async shareLink(){const u=links[T().id],t=T(),m=`Hi! This is our trip, ${t.name}. Open the link, pick your name and make your own PIN.`;if(!u)return;try{if(navigator.share&&matchMedia('(pointer:coarse)').matches)return await navigator.share({title:t.name,text:m,url:u})}catch(e){if(e?.name==='AbortError')return}try{await navigator.clipboard.writeText(m+' '+u);toast('Message and link copied')}catch{$('#link')?.select();toast('Copy the link from the box')}},
+  async copyLink(){try{await navigator.clipboard.writeText(links[T().id]);toast('Link copied')}catch{$('#link')?.select();toast('Copy the link from the box')}},
+  async newLink(){await getLink(T().id,true);paint();toast('New link made. The old one no longer works')},
+  tryJoin(){const id=T().id;close();door(true);preview=id;joinPage()},
+  me(p){joinAs={id:p,name:INV.people.find(x=>x.id===p)?.name};joinPin()},
+  notListed(){joinAs=null;joinStep('name')},
+  joinList(){joinStep('who')},
+  havePin(){leaveJoin();$('#pin').focus()},
+  showPin(){saved.show=!saved.show;paint()},
+  async copyPin(){const m=`Hi ${who(saved.p).name}, your Getaway PIN is ${saved.pin}. Open the trip page and type it at the top left.`;try{await navigator.clipboard.writeText(m);toast('Message copied')}catch{saved.show=true;paint();toast('Copying is blocked here, so the PIN is shown instead')}},
   go(v){joinDone=false;screen=v;if(v!=='days')day=null;close();paint()},
-  trip(v){S.trip=v;day=null;screen='home';joinDone=false;save();paint()},
+  trip(v){S.trip=v;day=null;calOff=0;screen='home';joinDone=false;save();paint()},
   day(v){day=v?+v:null;screen='days';paint()},
   stop(v){const d=T().days.find(d=>findPlace(d.place)===v);if(screen==='days'){day=d&&day!==d.day?d.day:null;paint()}else{day=d?.day||null;screen='days';paint()}},
   item(v){F=null;open('item',{id:v});const it=T().items.find(i=>i.id===v);if(READ&&it&&boss()&&!(it.kind==='activity'&&it.read?.length))linksOf(it).forEach(u=>{if(!pulling.has(readKey(u)))pull(u)})},
@@ -441,7 +557,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b
   if('sure'in b.dataset&&!b.classList.contains('armed')){const s=b.querySelector('span'),l=s.textContent;b.classList.add('armed');s.textContent='Tap again to '+l[0].toLowerCase()+l.slice(1);setTimeout(()=>{b.classList.remove('armed');s.textContent=l},4000);return}
   A[b.dataset.a]?.(b.dataset.v||'',b)});
 document.addEventListener('toggle',e=>{const k=e.target.dataset?.fold;if(k!=null)OPEN[e.target.open?'add':'delete'](k)},true);
-document.addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='peopleForm')return A.addPeople();if(e.target.id==='moreForm'){
+document.addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='pinForm')return tryPin();if(e.target.id==='newPin')return savePin();if(e.target.id==='hostForm')return;if(e.target.id==='joinName'){const n=val('jName');if(!n){const x=$('#joinErr');x.textContent='Type your name first.';return}joinAs={id:null,name:n};return joinPin()}if(e.target.id==='peopleForm')return A.addPeople();if(e.target.id==='moreForm'){
     const urls=findLinks(val('more')),say=m=>{const x=$('#linkErr');if(x)x.textContent=m};if(!urls.length)return say('That does not look like a link. It should start with https://');
     const odd=urls.map(u=>parseLink(new URL(u)).kind).find(k=>k!=='other'&&k!==F.kind);
     if(odd&&F.kind!=='other')return say('That link is for '+NOUN[odd]+', so add it as its own booking.');
@@ -451,7 +567,7 @@ addEventListener('pagehide',()=>{if(sheet?.k==='add')stash()});document.addEvent
 document.addEventListener('change',e=>{const x=e.target;if(x.id==='viewer')view(x.value);if(x.id==='trip')A.trip(x.value);if(x.id==='i_kind'){keep();F.kind=x.value;F.data.basis=fresh(x.value).basis;paintSheet(false,true)}if(x.dataset.note)putQ(x.dataset.note,{...Q[x.dataset.note],note:x.value})});
 let mend;document.addEventListener('error',e=>{const i=e.target;if(!i.matches?.('img[data-far]'))return;BAD.add(i.getAttribute('src'));(i.closest('figure,.pic')||i).remove();if($('#pics').open&&!$('#pics figure'))$('#pics').close();clearTimeout(mend);mend=setTimeout(()=>T()&&paint(),300)},true);
 document.addEventListener('keydown',e=>{if($('#pics').open){if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();A.reel(e.key==='ArrowRight'?1:-1)}return}if(e.key==='Escape'&&sheet)close();if(e.key==='Tab'&&sheet){const f=[...$('#sheet').querySelectorAll('a[href],button,input,select,textarea')].filter(x=>!x.disabled);if(!f.length)return;if(e.shiftKey&&(document.activeElement===f[0]||document.activeElement===$('#sheet'))){e.preventDefault();f.at(-1).focus()}else if(!e.shiftKey&&document.activeElement===f.at(-1)){e.preventDefault();f[0].focus()}}});
-addEventListener('hashchange',()=>{const h=location.hash.slice(1),k=h==='invite'?'join':h;if(V[k]&&k!==screen){screen=k;joinDone=false;paint()}});
+addEventListener('hashchange',()=>{const h=location.hash.slice(1),k=h==='invite'?'join':h;if(V[k]&&k!==screen&&(k!=='pins'||keeper())){screen=k;joinDone=false;paint()}});
 
 // Phone sheet: drag down from the top to dismiss, by distance or by a flick.
 {let y0=null,t0,dy=0;const el=$('#sheet');
@@ -460,9 +576,9 @@ el.addEventListener('pointermove',e=>{if(y0==null)return;dy=(e.clientY-y0)/scale
 const end=e=>{if(y0==null)return;const v=dy/Math.max(1,e.timeStamp-t0);y0=null;el.style.transition='';if(dy>120||v>.5)close();else el.style.transform=''};
 el.addEventListener('pointerup',end);el.addEventListener('pointercancel',end)}
 
-let scale=1;const SIZES={phone:[390,844],tablet:[834,1112],desktop:[1360,850]};
+const SIZES={phone:[390,844],tablet:[834,1112],desktop:[1360,850]};
 function fit(){const f=$('#frame'),s=$('#stage'),z=SIZES[size];f.className=size;if(!z){scale=1;f.style.cssText='';return}scale=Math.min(1,(s.clientWidth-24)/z[0],(s.clientHeight-24)/z[1]);f.style.cssText=`width:${z[0]}px;height:${z[1]}px;transform:translate(-50%,-50%) scale(${scale})`}
-new ResizeObserver(fit).observe($('#stage'));
+new ResizeObserver(fit).observe($('#stage'));new ResizeObserver(()=>{lensAt=null;const e=$('.lens');e?.classList.add('still');lens()}).observe($('#app'));
 
 // Saved trips can be edited outside this page, so only well-formed ones are used.
 const okId=x=>/^[\w-]{1,40}$/.test(x),okTrip=t=>t&&typeof t.name==='string'&&Array.isArray(t.items)&&Array.isArray(t.days)&&t.people&&typeof t.people==='object'&&okId(t.owner)&&/^\w+$/.test(t.img||'x')&&Object.entries(t.people).every(([p,q])=>okId(p)&&q&&typeof q.picks==='object'&&q.picks)&&t.items.every(i=>i&&typeof i.name==='string'&&okId(i.id)&&KIND[i.kind]&&/^\w*$/.test(i.img||'')&&(i.kind!=='cruise'||(Array.isArray(i.rooms)&&i.rooms.every(r=>r&&okId(r.id)))))&&t.days.every(d=>d&&isoDate(d.date));
@@ -477,6 +593,9 @@ const store=makeStore({key:KEY,setDoc,
   getDocs(){const o={};if(READ){S.trips.forEach(t=>o['trips/'+t.id]={...t,names:Object.fromEntries(Object.keys(t.people).filter(p=>S.people[p]).map(p=>[p,S.people[p]]))});return o}S.trips.forEach(t=>o['trips/'+t.id]=t);for(const p in S.people)if(p!==HOST||S.people[p].name!=='Alain')o['people/'+p]=S.people[p];return o},
   onChange(moved){if(moved){fill();keepLocal();paint();if(sheet)paintSheet()}else if(!T())paint();catchUp()},
   onStatus(s){const e=$('#saved');if(e)e.textContent=SAID[s];if(!T())paint();if(s==='failed')toast('Not saved with the page yet. It is kept in this browser.')}});
+if(traveler()&&(window.pass||S.people[role])){S.people[role]||={name:window.pass?.name||'You',n:1};S.me=role;fill()}else if(role!=='host')S.me=HOST;
+if(pins.joining)joinPage();
 const h=location.hash.slice(1);if(V[h])screen=h;if(h==='invite')screen='join';
-paint();fit();
+paint();fit();if(!role)door(true);
+window.pins?.onChange(()=>{if(screen==='pins'&&!editPin)paint()});
 }

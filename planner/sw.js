@@ -1,11 +1,11 @@
 // Written by release/stamp.mjs. Keeps one full release of the site on the device and swaps to the next one only when all of it has arrived.
-const VERSION = '4643e3ad976988fc', FILES = {
- "./": "74b95beee0cb1260",
- "app.css": "c3fbc6c7407b959c",
- "app.js": "f004b02257feeb8f",
+const VERSION = '7c3200aecd43e74e', FILES = {
+ "./": "06cec817bbbf3986",
+ "app.css": "43b687f7def2ccee",
+ "app.js": "f6a406507bdfd8be",
  "calc.js": "dc6709a0f46a7891",
- "data.js": "1f18ae11e0ea9bee",
- "icons.js": "00f23d874c6e8481",
+ "data.js": "c61f59f81e61790d",
+ "icons.js": "7855945679740e47",
  "icons/icon-180.png": "d14fcc25f390889c",
  "icons/icon-192.png": "b57413ab6ae593c8",
  "icons/icon-512.png": "acec80899275629c",
@@ -18,7 +18,7 @@ const VERSION = '4643e3ad976988fc', FILES = {
  "img/coast.jpg": "de7a6033db426d96",
  "img/lagoon.jpg": "40c3abeecef0db13",
  "img/lake.jpg": "1c87cd3b0057dd64",
- "img/map.jpg": "2be72e18bb061167",
+ "img/map.jpg": "5c1e00d82a345554",
  "img/miami.jpg": "40ec7522e77c53ac",
  "img/nassau.jpg": "730373b9a1002d36",
  "img/palm.jpg": "3ca5df833bb86370",
@@ -30,10 +30,11 @@ const VERSION = '4643e3ad976988fc', FILES = {
  "img/wing.jpg": "2a7ce62d9fefb301",
  "links.js": "dd63dd499ed92dff",
  "manifest.webmanifest": "72f24e2d65a7eab9",
- "map.js": "e74d8f23cddb23a9",
+ "map.js": "f7b821e8919b90dd",
+ "pins.js": "4194def1fc59985f",
  "shell.css": "979929bbf91f419f",
  "shell.js": "1660794a96294b7b",
- "site.js": "7af15c28dbc5b330",
+ "site.js": "da13cedaacf57470",
  "store.js": "a375b5765860b23a"
 }, STORE = 'getaway-files', EXTRA = 'getaway-extra';
 const scope = new URL(self.registration.scope);

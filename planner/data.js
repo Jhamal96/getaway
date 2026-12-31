@@ -30,6 +30,9 @@ const COVERS=['coast','beach','sea','miami','nassau','palm','lake','cabin'];
 
 // Changes waiting for a yes before the live site is touched.
 const QUEUE=[
+ {id:'look',name:'The look from your video',about:'Sage background, white cards, green route dots, a light map and a trip calendar on every page.'},
+ {id:'pin',name:'A PIN for each traveler',about:'They type six digits at the top left and see the trip as themselves.'},
+ {id:'pinpage',name:'Your private PIN page',about:'Only you can open it. You set, change or turn off each PIN there.'},
  {id:'fullpage',name:'Details from the full page',about:'Ports, times, fares and excursions from the real page, added after you review them.'},
  {id:'links',name:'Several links for one booking',about:'Details from each link combine. If two disagree, you pick which is right.'},
  {id:'own',name:'Your own trips and people',about:'Add, edit and delete trips, people, days and bookings.'},
