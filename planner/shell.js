@@ -38,6 +38,7 @@ fetch('release.json', { cache: 'no-store' }).then(r => r.json()).then(r => {
 window.getawayBack = () => {
   const pics = $('dialog[open]'); if (pics) { pics.close(); return true; }
   if ($('#app.open')) { $('#scrim').click(); return true; }
+  if ($('#gate') && !$('#gate').hidden) return false; // sign-in covers the tabs
   const tabs = [...document.querySelectorAll('#nav .tabs button')], shown = $('#main') && !$('#main').inert;
   if (shown && tabs[0] && tabs[0].getAttribute('aria-current') !== 'page') { tabs[0].click(); return true; }
   return false;

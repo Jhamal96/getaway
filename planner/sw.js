@@ -1,6 +1,6 @@
 // Written by release/stamp.mjs. Keeps one full release of the site on the device and swaps to the next one only when all of it has arrived.
-const VERSION = '1a70727fbe7f4105', FILES = {
- "./": "59432225a12447b7",
+const VERSION = '4643e3ad976988fc', FILES = {
+ "./": "74b95beee0cb1260",
  "app.css": "c3fbc6c7407b959c",
  "app.js": "f004b02257feeb8f",
  "calc.js": "dc6709a0f46a7891",
@@ -32,7 +32,7 @@ const VERSION = '1a70727fbe7f4105', FILES = {
  "manifest.webmanifest": "72f24e2d65a7eab9",
  "map.js": "e74d8f23cddb23a9",
  "shell.css": "979929bbf91f419f",
- "shell.js": "ba4e4f858b0c6ba0",
+ "shell.js": "1660794a96294b7b",
  "site.js": "7af15c28dbc5b330",
  "store.js": "a375b5765860b23a"
 }, STORE = 'getaway-files', EXTRA = 'getaway-extra';
