@@ -13,13 +13,16 @@ const HOSTS = {
 };
 export const ALLOWED_HOSTS = Object.values(HOSTS).flat();
 const onHost = (host, domain) => host === domain || host.endsWith('.' + domain);
-export const hostAllowed = host => ALLOWED_HOSTS.some(d => onHost(host, d));
+const OURS = ['ajdapp.org', 'pages.dev', 'workers.dev', 'supabase.co'];
+/** Any public website by name. Addresses by number, names that only exist on a private network, and our own servers are refused. */
+export const hostAllowed = host => /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$/.test(host) && !/\.(?:local|localhost|internal|intranet|lan|home|corp|private|test|invalid|example|onion|arpa)$/.test(host) && !OURS.some(d => onHost(host, d));
 
 const NAMES = { 'royalcaribbean.com': 'Royal Caribbean', 'carnival.com': 'Carnival', 'ncl.com': 'Norwegian Cruise Line', 'princess.com': 'Princess Cruises', 'celebritycruises.com': 'Celebrity Cruises', 'msccruises.com': 'MSC Cruises', 'msccruisesusa.com': 'MSC Cruises', 'disneycruise.disney.go.com': 'Disney Cruise Line', 'virginvoyages.com': 'Virgin Voyages', 'hollandamerica.com': 'Holland America', 'vacationstogo.com': 'Vacations To Go', 'airbnb.com': 'Airbnb', 'vrbo.com': 'Vrbo', 'booking.com': 'Booking.com', 'hotels.com': 'Hotels.com', 'aa.com': 'American Airlines', 'flyfrontier.com': 'Frontier', 'alaskaair.com': 'Alaska Airlines', 'jetblue.com': 'JetBlue', 'nationalcar.com': 'National', 'getyourguide.com': 'GetYourGuide', 'shoreexcursionsgroup.com': 'Shore Excursions Group', 'ihg.com': 'IHG' };
 function provider(host) {
   const domain = ALLOWED_HOSTS.find(d => onHost(host, d)) || host;
-  const word = domain.split('.')[0];
-  return NAMES[domain] || word[0].toUpperCase() + word.slice(1);
+  // "www.booking.some-inn.co.uk" is Some-inn: the word before the ending, which may have two parts.
+  const parts = domain.split('.'), word = ALLOWED_HOSTS.includes(domain) ? parts[0] : parts.at(parts.length > 2 && parts.at(-1).length === 2 && parts.at(-2).length <= 3 ? -3 : -2);
+  return NAMES[domain] || title(word);
 }
 
 export function linkKind(raw) {
@@ -28,9 +31,15 @@ export function linkKind(raw) {
   const known = Object.keys(HOSTS).find(k => k !== 'other' && HOSTS[k].some(d => onHost(host, d)));
   if (known) return known;
   if (/flight/.test(path)) return 'flight';
-  if (/\/(?:cars?|carsearch|car-rental)/.test(path)) return 'car';
+  if (/\/(?:cars?|carsearch|car-rental)\b/.test(path)) return 'car';
   if (/cruise/.test(path)) return 'cruise';
   if (/hotel|lodging|vacation-rental/.test(path)) return 'stay';
+  // Any other site: its own name is the next best clue.
+  if (/cruis|msc(?:croisieres|crociere)/.test(host)) return 'cruise';
+  if (/airline|airways|flights?\b/.test(host)) return 'flight';
+  if (/rent-?a-?car|car-?(?:rental|hire)/.test(host)) return 'car';
+  if (/hotel|resort|hostel|villa|suites|lodge|vacation-?rental|\binns?\b/.test(host)) return 'stay';
+  if (/excursion|tours?\b|tickets?\b/.test(host)) return 'activity';
   return 'other';
 }
 
@@ -78,15 +87,27 @@ const title = s => s.replace(/[-_+]+/g, ' ').replace(/\b[a-z]/g, c => c.toUpperC
 const list = v => v == null ? [] : Array.isArray(v) ? v : [v];
 const picture = v => list(v).flatMap(x => typeof x === 'string' ? [x] : [x?.contentUrl || x?.url]).filter(x => typeof x === 'string' && x.startsWith('https://'));
 
+const NCL_SHIPS = 'aqua|aura|bliss|breakaway|dawn|encore|epic|escape|gem|getaway|jade|jewel|joy|luna|pearl|prima|sky|spirit|star|sun|viva';
+/** Norwegian writes a sailing as one code: ENCORE7MIA… is Norwegian Encore, 7 nights, from Miami. It can sit in the path or a parameter. */
+export function norwegianCode(u) {
+  const m = [u.searchParams.get('itineraryCode'), u.searchParams.get('itineraryCodes'), ...u.pathname.split('/')].map(x => String(x || '').match(new RegExp('^(' + NCL_SHIPS + '|pride_?amer(?:ica)?)(\\d{1,2})([A-Z]{3})[A-Z0-9]*$', 'i'))).find(Boolean);
+  return m ? { full: m[0].toUpperCase(), ship: m[1].toUpperCase(), nights: Number(m[2]), port: m[3].toUpperCase() } : null;
+}
+// MSC names a sailing SE20270411MIAMIA: ship, date, first and last port. A code that isn't listed here leaves the ship to be typed in.
+const MSC_SHIPS = { SE: 'Seaside', SH: 'Seashore', SC: 'Seascape', MR: 'Meraviglia', AM: 'World America', AS: 'World Asia', EU: 'World Europa', GR: 'Grandiosa', VI: 'Virtuosa', ER: 'Euribia', DI: 'Divina', PO: 'Poesia', MA: 'Magnifica' };
+const PORTS = { MIA: 'Miami', NYC: 'New York', SEA: 'Seattle', BOS: 'Boston', TPA: 'Tampa', MSY: 'New Orleans', PCV: 'Port Canaveral', CPV: 'Port Canaveral', GLS: 'Galveston', HNL: 'Honolulu', BCN: 'Barcelona', SOU: 'Southampton', CPH: 'Copenhagen', NAP: 'Naples', MRS: 'Marseille', GOA: 'Genoa', CVV: 'Civitavecchia' };
+
 // ---- the link itself: still useful when the site refuses us ---------------
 
 export function readLink(raw) {
   const u = new URL(raw), host = u.hostname.toLowerCase(), q = {};
-  for (const [k, v] of u.searchParams) q[k.toLowerCase().replace(/[^a-z]/g, '')] ??= v;
+  // Some booking pages keep their choices after the #.
+  const after = new URLSearchParams(u.hash.includes('=') ? u.hash.replace(/^#[^?]*\?|^#/, '') : '');
+  for (const [k, v] of [...u.searchParams, ...after]) q[k.toLowerCase().replace(/[^a-z]/g, '')] ??= v;
   const pick = (...keys) => keys.map(k => q[k]).find(v => v != null && v !== '');
   const date = (...keys) => keys.map(k => isoDate(q[k])).find(Boolean) || null;
   const out = { kind: linkKind(raw), provider: provider(host) };
-  out.start_date = date('checkin', 'checkindate', 'chkin', 'arrival', 'arrivaldate', 'startdate', 'saildate', 'departuredate', 'departdate', 'pickupdate', 'fromdate', 'd');
+  out.start_date = date('checkin', 'checkindate', 'chkin', 'arrival', 'arrivaldate', 'startdate', 'saildate', 'sailingdate', 'departuredate', 'departdate', 'pickupdate', 'fromdate', 'd');
   out.end_date = date('checkout', 'checkoutdate', 'chkout', 'departure', 'enddate', 'returndate', 'dropoffdate', 'todate');
   const inPath = [...u.pathname.matchAll(/\d{4}-\d{2}-\d{2}/g)].map(m => isoDate(m[0])).filter(Boolean);
   out.start_date ||= inPath[0] || null;
@@ -96,6 +117,7 @@ export function readLink(raw) {
   if (Number.isInteger(adults) && adults > 0 && adults + children <= 60) out.guests = adults + children;
   const nights = u.pathname.match(/\b(\d{1,2})[-_](night|day)s?\b/i);
   if (nights && out.kind === 'cruise') out.nights = Number(nights[1]);
+  else if (out.kind === 'cruise' && /^\d{1,2}$/.test(pick('nights', 'duration') || '') && +pick('nights', 'duration') > 0) out.nights = Number(pick('nights', 'duration'));
   if (onHost(host, 'carnival.com')) {
     const m = u.pathname.match(/^\/itinerary\/([^/]+)\/([^/]+)\/([a-z0-9-]+)\/(\d+)-days/i);
     if (m) Object.assign(out, { name: title(m[1]), departure_port: title(m[2]), ship: 'Carnival ' + title(m[3]), nights: Number(m[4]) });
@@ -109,11 +131,23 @@ export function readLink(raw) {
     }
   }
   if (onHost(host, 'ncl.com')) {
-    // Norwegian writes a sailing as one code: ENCORE7MIA… is Norwegian Encore, 7 nights, from Miami.
-    const code = u.pathname.match(/\/cruises\/([A-Z]+?)(\d{1,2})([A-Z]{3})[A-Z]*\/?$/i), page = u.pathname.match(/\/cruise-ships?\/((?:norwegian-[a-z]+)|pride-of-america)(?:\/|$)/i)?.[1];
-    const known = code && /^(?:aqua|aura|bliss|breakaway|dawn|encore|epic|escape|gem|getaway|jade|jewel|joy|luna|pearl|prima|sky|spirit|star|sun|viva)$/i.test(code[1]);
+    const code = norwegianCode(u), page = u.pathname.match(/\/cruise-ships?\/((?:norwegian-[a-z]+)|pride-of-america)(?:\/|$)/i)?.[1];
     if (page) out.ship = title(page.toLowerCase()).replace(' Of ', ' of ');
-    if (known) Object.assign(out, { ship: 'Norwegian ' + title(code[1].toLowerCase()), nights: Number(code[2]), departure_port: { MIA: 'Miami', NYC: 'New York', SEA: 'Seattle', BOS: 'Boston', TPA: 'Tampa', MSY: 'New Orleans', PCV: 'Port Canaveral', HNL: 'Honolulu', BCN: 'Barcelona' }[code[3].toUpperCase()] || null, name: code[2] + ' Night Cruise on Norwegian ' + title(code[1].toLowerCase()) });
+    if (code) {
+      const ship = /^pride/i.test(code.ship) ? 'Pride of America' : 'Norwegian ' + title(code.ship.toLowerCase());
+      Object.assign(out, { ship, nights: code.nights, departure_port: PORTS[code.port] || null, name: code.nights + ' Night Cruise on ' + ship });
+    }
+  }
+  if (/(?:^|\.)msc(?:cruises|crociere|croisieres|cruceros|kreuzfahrten)/.test(host)) {
+    out.kind = out.kind === 'activity' ? out.kind : 'cruise'; out.provider = 'MSC Cruises';
+    let whole = u.href; try { whole = decodeURIComponent(whole); } catch { /* read it as pasted */ }
+    const m = whole.match(/(?:^|[^A-Z0-9])([A-Z]{2})(20\d{6})([A-Z]{3})([A-Z0-9]{3})(?![A-Z0-9])/i), named = whole.match(/\bmsc-((?:world-)?[a-z]+)/i)?.[1]?.toLowerCase().replace('-', ' ');
+    const code = (m?.[1] || pick('ship', 'ships', 'shipcode', 'shipcd') || '').toUpperCase(), word = Object.values(MSC_SHIPS).concat('Seaview', 'Bellissima', 'Preziosa', 'Splendida', 'Fantasia', 'Musica', 'Orchestra', 'Opera', 'Armonia', 'Sinfonia', 'Lirica').find(x => x.toLowerCase() === named);
+    const ship = MSC_SHIPS[code] || word;
+    if (ship) out.ship = 'MSC ' + ship;
+    if (m) { out.start_date = isoDate(m[2]) || out.start_date; out.departure_port = PORTS[m[3].toUpperCase()] || null; }
+    else out.departure_port = PORTS[(pick('embkport', 'embkportcode', 'departureport', 'port') || '').toUpperCase()] || null;
+    if (ship) out.name = (out.nights ? out.nights + ' Night Cruise on ' : 'Cruise on ') + out.ship;
   }
   // Sites that refuse to be read often still spell the place, model or tour out in the address.
   const part = u.pathname.split('/').filter(Boolean).map(x => { try { return decodeURIComponent(x); } catch { return x; } });
@@ -225,13 +259,15 @@ function finalPayment(body) {
  */
 export function buildPlan(url, page) {
   const link = readLink(url), p = page || {}, ld = readLd(p.ld || []);
-  const kind = link.kind, line = p.line || null;
+  const line = p.line || null, seen = flattenLd(p.ld || []), says = (...types) => seen.some(n => isType(n, ...types));
+  // A site we don't know: what it tells search engines settles what this is.
+  const kind = link.kind !== 'other' ? link.kind : says('Hotel', 'LodgingBusiness', 'VacationRental', 'Resort', 'BedAndBreakfast', 'Apartment', 'House') ? 'stay' : says('Flight') ? 'flight' : says('Event', 'TouristAttraction', 'TouristTrip') ? 'activity' : says('Car') ? 'car' : /\bcruise\b/i.test(p.title || '') ? 'cruise' : 'other';
   let start = link.start_date || ld.start_date || line?.start_date || null, end = line?.end_date || link.end_date || ld.end_date || null;
   // The line's own schedule wins over days read from the page text, but keeps the page's photos.
-  const days = line?.days?.length ? line.days.map(d => ({ ...d, destination: d.place, images: (p.days || []).find(x => x.day === d.day)?.images || [] })) : p.days || [];
+  const days = line?.days?.length ? line.days.map(d => ({ ...d, destination: d.place, images: d.images?.length ? d.images : (p.days || []).find(x => x.day === d.day)?.images || [] })) : p.days || [];
   const lastDay = days.length ? Math.max(...days.map(d => d.day)) : 0;
   // A published day-by-day list is firmer than the "7-days" in a link.
-  let nights = lastDay > 1 ? lastDay - 1 : link.nights ?? null;
+  let nights = lastDay > 1 ? lastDay - 1 : line?.nights ?? link.nights ?? null;
   if (!end && start && nights && kind === 'cruise') end = addDays(start, nights);
   if (start && end && end < start) end = null;
   if (start && end) nights = nightsBetween(start, end);
@@ -258,9 +294,9 @@ export function buildPlan(url, page) {
     start_time: ld.start_time || link.start_time || (kind === 'cruise' ? itinerary.find(d => d.day === 1)?.depart : null) || null,
     end_time: ld.end_time || link.end_time || (kind === 'cruise' && lastDay ? itinerary.find(d => d.day === lastDay && d.arrive)?.arrive : null) || null,
     nights, guests: link.guests ?? null, capacity: ld.capacity || null,
-    place: ld.place || line?.place || link.place || null, description: ld.description || text(p.description), images: [...new Set([...ld.images, ...(p.images || [])])].slice(0, 16),
-    price: p.price || ld.price || line?.price || null, deposit: line?.deposit || labelled(p.text, /\bdeposit\b[^$.]{0,40}/i), final_payment_date: line?.final_payment_date || finalPayment(p.text), rooms, itinerary, excursions: line?.excursions?.length ? line.excursions : p.excursions?.length ? p.excursions : ld.excursions,
-    cruise: kind === 'cruise' ? { ship: line?.ship || text(p.ship) || link.ship || null, departure_port: line?.departure_port || link.departure_port || itinerary[0]?.place || null, sailings: line?.sailings || [], excursion_ports: line?.excursion_ports || [], taxes_fees: line?.taxes_fees || labelled(p.text, /tax(?:es)?,?\s*(?:&|and)?\s*(?:port\s*)?(?:fees|expenses)[^$.]{0,60}/i) } : null,
+    place: ld.place || line?.place || link.place || null, description: ld.description || text(p.description), images: [...new Set([...(line?.images || []), ...ld.images, ...(p.images || [])])].slice(0, 16),
+    price: p.price || ld.price || line?.price || p.metaPrice || null, deposit: line?.deposit || labelled(p.text, /\bdeposit\b[^$.]{0,40}/i), final_payment_date: line?.final_payment_date || finalPayment(p.text), rooms, itinerary, excursions: line?.excursions?.length ? line.excursions : p.excursions?.length ? p.excursions : ld.excursions,
+    cruise: kind === 'cruise' ? { ship: line?.ship || text(p.ship) || link.ship || null, departure_port: line?.departure_port || link.departure_port || itinerary[0]?.place || null, sailings: line?.sailings || [], choices: line?.choices || [], excursion_ports: line?.excursion_ports || [], taxes_fees: line?.taxes_fees || labelled(p.text, /tax(?:es)?,?\s*(?:&|and)?\s*(?:port\s*)?(?:fees|expenses)[^$.]{0,60}/i) } : null,
     car: kind === 'car' ? { company: link.provider, model: link.model || ld.name || null, pickup: link.pickup || null, dropoff: null } : null,
     flight: kind === 'flight' ? { airline: ld.airline || (HOSTS.flight.some(d => onHost(new URL(url).hostname, d)) ? link.provider : null), legs: ld.legs.length ? ld.legs : link.legs || [] } : null
   };

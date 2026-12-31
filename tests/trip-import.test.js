@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readTrip, onRequestPost } from '../functions/api/cruise-preview.js';
-import { readLink, isoDate, priceText } from '../functions/lib/trip-plan.js';
+import { buildPlan, readLink, isoDate, priceText } from '../functions/lib/trip-plan.js';
 
 const read = (url, html) => readTrip({ url: new URL(url), html }).plan;
 const CARNIVAL = 'https://www.carnival.com/itinerary/7-day-eastern-caribbean-cruise/miami/celebration/7-days/cbw?itinportcode=MIA&sailDate=03072027&numGuests=2&currency=USD&roomType=IS';
@@ -55,7 +55,7 @@ test('unstated price basis stays unknown, impossible dates are dropped', () => {
   assert.equal(isoDate('02302027'), null); assert.equal(isoDate('2027-02-30'), null);
 });
 
-test('endpoint: refusal and bot check become a partial plan, unknown hosts are rejected', async () => {
+test('endpoint: refusal and bot check become a partial plan, private addresses are rejected', async () => {
   const real = globalThis.fetch;
   const call = async (url, reply) => {
     globalThis.fetch = async u => String(u).includes('supabase') ? new Response('{}') : reply();
@@ -67,8 +67,10 @@ test('endpoint: refusal and bot check become a partial plan, unknown hosts are r
       const [status, body] = await call(CARNIVAL, reply);
       assert.equal(status, 200); assert.equal(body.plan.blocked, true); assert.equal(body.plan.end_date, '2027-03-14');
     }
-    assert.equal((await call('https://evil.example/', () => new Response('')))[0], 400);
-    assert.equal((await call(CARNIVAL, () => new Response('', { status: 302, headers: { location: 'https://evil.example/' } })))[0], 400);
+    for (const bad of ['https://evil.example/', 'https://10.0.0.1/', 'https://[::1]/', 'https://localhost/', 'https://printer.local/', 'https://user:pw@inn.com/', 'https://inn.com:8443/', 'ftp://inn.com/', 'https://getaway.ajdapp.org/', 'not a link']) assert.equal((await call(bad, () => new Response('')))[0], 400, bad);
+    // A redirect to such an address is never followed; the pasted link's own details stay.
+    const [status, body] = await call(CARNIVAL, () => new Response('', { status: 302, headers: { location: 'https://169.254.1.1/' } }));
+    assert.deepEqual([status, body.plan.blocked, body.plan.end_date], [200, true, '2027-03-14']);
   } finally { globalThis.fetch = real; }
 });
 
@@ -195,7 +197,7 @@ test('Norwegian: ship rooms with size, sleeps and decks, no invented prices', as
   assert.deepEqual(suite.images, ['https://www.ncl.com/adobe/dynamicmedia/deliver/a.webp?w=1&q=2']);
   assert.deepEqual([solo.category, solo.images, solo.size_sqft], ['Interior', [], null]);
   let asked;
-  const u = new URL('https://www.ncl.com/cruises/ENCORE7MIARTBBPIGECMIA'), line = await readCruiseLine(u, null, async x => { asked ||= x; return html; });
+  const u = new URL('https://www.ncl.com/cruises/ENCORE7MIARTBBPIGECMIA'), line = await readCruiseLine(u, async () => { throw Error('gone'); }, async x => { asked ||= x; return html; });
   assert.equal(asked, 'https://www.ncl.com/cruise-ships/norwegian-encore/staterooms/options');
   const p = readTrip({ url: u, html: null }, [], null, line).plan;
   assert.deepEqual([p.cruise.ship, p.nights, p.cruise.departure_port, p.rooms[0].size_sqft.max], ['Norwegian Encore', 7, 'Miami', 2100]);
@@ -246,4 +248,84 @@ test('Carnival excursions: every page is read, repeats dropped, full description
   assert.deepEqual([one.name, one.excursions.length, one.excursions[0].description], ['Tour 3', 1, 'Short.']);
   assert.equal(one.excursions[0].details, 'Fun: Sun & sand.\n\nWhat’s Included:\n- Lunch.\n- Wi-Fi.');
   assert.equal(lines(''), '');
+});
+
+test('any public site: its own markup gives the details, http becomes https, a bare address works', async () => {
+  const real = globalThis.fetch, asked = [];
+  const page = `<title>Casa Azul</title><meta property="og:image" content="https://casa-azul.com.mx/a.jpg"><script type="application/ld+json">{"@type":"Hotel","name":"Casa Azul","address":{"addressLocality":"Tulum"},"offers":{"price":"210","priceCurrency":"USD"}}</script>`;
+  globalThis.fetch = async u => { asked.push(String(u)); return String(u).includes('supabase') ? new Response('{}') : new Response(page, { headers: { 'content-type': 'text/html' } }); };
+  const read = async url => (await (await onRequestPost({ request: new Request('https://x.test', { method: 'POST', headers: { Authorization: 'Bearer t' }, body: JSON.stringify({ url }) }) })).json()).plan;
+  try {
+    const p = await read('http://www.casa-azul.com.mx/en/book?checkin=2027-05-01&checkout=2027-05-04&adults=2');
+    assert.equal(asked.at(-1).startsWith('https://www.casa-azul.com.mx/'), true);
+    assert.deepEqual([p.kind, p.provider, p.name, p.place, p.nights, p.guests, p.price.amount_cents], ['stay', 'Casa Azul', 'Casa Azul', 'Tulum', 3, 2, 21000]);
+    assert.equal((await read('casa-azul.com.mx/en')).name, 'Casa Azul');
+  } finally { globalThis.fetch = real; }
+});
+
+const royalCruise = (id, code, sailings) => ({ id, productViewLink: 'itinerary/4-night-bahamas-from-miami-on-wonder-' + code + '?sailDate=x', masterSailing: { itinerary: { name: 'Bahamas Cruise', code, ship: { code: 'WN', name: 'Wonder of the Seas' }, departurePort: { name: 'Miami', region: 'Florida' }, days: [{ number: 1, type: 'PORT', ports: [{ departureTime: '16:30:00', port: { name: 'Miami', region: 'Florida' } }] }, { number: 5, type: 'PORT', ports: [{ arrivalTime: '06:00:00', port: { name: 'Miami', region: 'Florida' } }] }] } }, sailings });
+const royalSail = (code, start, end, price) => ({ itinerary: { code }, sailDate: start, startDate: start, endDate: end, taxesAndFees: { value: 135.32 }, taxesAndFeesIncluded: true, stateroomClassPricing: [{ price: price && { value: price, currency: { code: 'USD' } }, stateroomClass: { name: 'Interior', content: { amenities: ['172 - 260 sq. ft. stateroom'], maxCapacity: '6' } } }] });
+
+test('Royal Caribbean: short sailings, conflicting codes, booking links and undated links', async () => {
+  const { royalSailing, readCruiseLine } = await import('../functions/lib/cruise-lines.js');
+  const base = 'https://www.royalcaribbean.com/itinerary/4-night-bahamas-cruise-from-miami-on-wonder-WN4BH460';
+  assert.deepEqual(royalSailing(new URL(base)), { codes: ['WN4BH460'], ship: 'WN', group: null, date: null, nights: 4 });
+  assert.equal(royalSailing(new URL('https://www.royalcaribbean.com/cruise-ships/wonder-of-the-seas')), null);
+  const sent = [], get = async (url, body) => {
+    const f = body.variables.filters; sent.push(f);
+    return { data: { cruiseSearch: { results: { cruises: /startDate/.test(f) ? [royalCruise('WN04MIA-1', 'WN4BH460', [royalSail('WN4BH460', '2027-05-10', '2027-05-14', 513.82)])] : [royalCruise('WN04MIA-1', 'WN4BH355', [royalSail('WN4BH355', '2027-04-05', '2027-04-09', 400), royalSail('WN4BH460', '2027-05-10', '2027-05-14', 513.82), royalSail('WN4BH460', '2027-06-07', '2027-06-11', 600)])] } } } };
+  };
+  // The package code names another itinerary; the ship and date still find the sailing.
+  for (const url of [base + '?sailDate=2027-05-10&packageCode=WN4BH355', 'https://www.royalcaribbean.com/room-selection/type-and-subtype?sailDate=2027-05-10&shipCode=WN&groupId=WN04MIA-1040267344&packageCode=WN4BH460']) {
+    const line = await readCruiseLine(new URL(url), get, async () => '');
+    assert.deepEqual([line.start_date, line.end_date, line.rooms[0].price.amount_cents, line.rooms[0].size_sqft.max, line.days.length], ['2027-05-10', '2027-05-14', 51382, 260, 2], url);
+    assert.equal(sent.at(-1), 'ship:WN|startDate:2027-05-10~2027-05-10');
+  }
+  const open = await readCruiseLine(new URL(base), get, async () => '');
+  assert.deepEqual([open.start_date, open.rooms[0].price, open.sailings.map(x => x.start_date), open.days.length], [null, null, ['2027-05-10', '2027-06-07'], 2]);
+  // Each listed sailing's own link reads back as that sailing.
+  assert.equal((await readCruiseLine(new URL(open.sailings[0].url), get, async () => '')).start_date, '2027-05-10');
+  // A date the ship doesn't sail never borrows another sailing's fares.
+  const none = await readCruiseLine(new URL(base + '?sailDate=2027-05-11'), get, async () => '');
+  assert.deepEqual([none.start_date, none.rooms[0].price], [null, null]);
+});
+
+test('Celebrity asks the shared address for its own ships', async () => {
+  const { readCruiseLine, offLimits } = await import('../functions/lib/cruise-lines.js');
+  let asked;
+  await readCruiseLine(new URL('https://www.celebritycruises.com/itinerary/3-night-key-west-RF3BH265?sailDate=2027-05-07'), async (url, body, headers) => { asked = [url, headers.brand]; return {}; });
+  assert.deepEqual(asked, ['https://www.celebritycruises.com/cruises/graph', 'C']);
+  assert.equal(offLimits(new URL('https://www.celebritycruises.com/itinerary-details/x')), true);
+});
+
+test('Norwegian: dates, fares, ports and excursions from its cruise search', async () => {
+  const { readCruiseLine } = await import('../functions/lib/cruise-lines.js');
+  const trip = { code: 'AQUA3MIANASNPIMIA', title: { fullTitle: '3-Day Bahamas' }, ship: { title: 'Norwegian Aqua' }, duration: { days: 3 }, embarkationPort: { title: 'Miami, Florida' }, currency: { code: 'USD' }, sailings: ['20', '27'].map((d, i) => ({ packageId: '1' + i, sailId: '9' + i, sailingStartDate: '2028-10-' + d + 'T00:00', sailingEndDate: '2028-10-' + (+d + 3) + 'T00:00', pricing: [{ code: 'STUDIO', statusText: 'Solo Guests Only' }, { code: 'INSIDE', statusText: 'Available', combinedPrice: 379 + i }, { code: 'SUITE', statusText: 'Sold Out' }] })) };
+  const events = [['DEPARTURE', '2028-10-20T16:00', 1, 'Miami, Florida', 'MIA'], ['ARRIVAL', '2028-10-21T07:00', 2, 'Nassau, Bahamas', 'NAS'], ['DEPARTURE', '2028-10-21T17:00', 2, 'Nassau, Bahamas', 'NAS'], ['ARRIVAL', '2028-10-23T07:00', 4, 'Miami, Florida', 'MIA']].map(([event, date, cruisingDay, title, portCode]) => ({ event, date, cruisingDay, title, portCode, images: [{ path: '/content/dam/a b.jpg' }] }));
+  const card = (code, name) => `<article><img src="/sites/default/files/x.jpg"><div class="details"><h2><a href="/shore-excursions/${code}/${name} ?sort=x">${name}</a></h2><h3>Nassau, Bahamas</h3><p class="visible-desktops duration">Duration 2 hrs </p><div class="description visible-phones"><!--a-->Short text.<!--b--> <span class="expanded"><a class="moretext">more...</a><span class="data-content"><p>All of it.</p><a class="lesstext">less</a></span></span></div><li>Adult from: <strong><sup>$</sup>89.00 USD</strong></li><li>Child from: <strong><sup>$</sup>79.00 USD</strong></li><span class="level level-1 x">1</span></div></article>`;
+  const get = async url => { if (url.includes('/events/')) return { events }; if (url.includes('/search/AQUA3')) return trip; if (url.includes('/v2/')) return { itineraries: [{ bundleType: 'cruise', code: 'ENCORE5MIAX', title: 'Five days', ship: { title: 'Norwegian Encore' }, duration: { days: 5 }, combinedPrice: 500, currencyCode: 'USD' }, { bundleType: 'cruise', code: 'ENCORE9MIAX', title: 'Nine days', ship: { title: 'Norwegian Encore' }, duration: { days: 9 } }] }; throw Error('404'); };
+  // Miami's page ignored the port and listed somewhere else, so nothing from it is used.
+  const html = async url => url.includes('port=NAS') ? '<ul id="searchResults">' + card('NAS_01', 'Boat') + '</ul>"nAggregateRecords":1' : url.includes('port=MIA') ? '<ul id="searchResults">' + card('PIR_01', 'Athens') + '</ul>' : '';
+  for (const url of ['https://www.ncl.com/vacation-builder/cruise-itinerary?itineraryCode=AQUA3MIANASNPIMIA&packageId=10', 'https://www.ncl.com/cruises/AQUA3MIANASNPIMIA?sailDate=2028-10-20']) {
+    const line = await readCruiseLine(new URL(url), get, html);
+    assert.deepEqual([line.ship, line.start_date, line.end_date, line.departure_port], ['Norwegian Aqua', '2028-10-20', '2028-10-23', 'Miami, Florida']);
+    assert.deepEqual(line.rooms.map(r => [r.name, r.price?.amount_cents ?? null, r.sold_out]), [['Studio', null, false], ['Interior stateroom', 37900, false], ['Suite stateroom', null, true]]);
+    assert.equal(line.rooms[1].price.taxes_included, false);
+    assert.deepEqual(line.days.map(d => [d.day, d.date, d.arrive, d.depart]), [[1, '2028-10-20', null, '16:00'], [2, '2028-10-21', '07:00', '17:00'], [4, '2028-10-23', '07:00', null]]);
+    assert.equal(line.excursions.length, 1);
+    const x = line.excursions[0];
+    assert.deepEqual([x.name, x.port, x.date, x.duration, x.price.amount_cents, x.child_price.amount_cents, x.details, x.url], ['Boat', 'Nassau, Bahamas', '2028-10-21', '2 hrs', 8900, 7900, 'Short text.\n\nAll of it.', 'https://www.ncl.com/shore-excursions/NAS_01/Boat']);
+  }
+  const open = await readCruiseLine(new URL('https://www.ncl.com/cruises/AQUA3MIANASNPIMIA'), get, html);
+  assert.deepEqual([open.start_date, open.sailings.length, open.sailings[1].from_price.amount_cents, open.rooms.length], [null, 2, 38000, 0]);
+  // A sailing that is gone, and a search page, both offer what Norwegian sells now.
+  for (const url of ['https://www.ncl.com/cruises/ENCORE7MIARTBMIA', 'https://www.ncl.com/vacations?ships=ENCORE&embPorts=MIA']) assert.deepEqual((await readCruiseLine(new URL(url), get, html)).choices.map(c => c.code), ['ENCORE5MIAX', 'ENCORE9MIAX'], url);
+});
+
+test('MSC links: ship, date and port come from the sailing code; an unlisted ship is left blank', () => {
+  const p = buildPlan('https://www.msccruisesusa.com/booking#/cruise?cruiseId=AM20270411MIAMIA&nights=7', null);
+  assert.deepEqual([p.kind, p.provider, p.cruise.ship, p.cruise.departure_port, p.start_date, p.end_date], ['cruise', 'MSC Cruises', 'MSC World America', 'Miami', '2027-04-11', '2027-04-18']);
+  const q = buildPlan('https://www.msccruises.co.uk/x/ZZ20270411MIAMIA', null);
+  assert.deepEqual([q.cruise.ship, q.start_date], [null, '2027-04-11']);
+  assert.equal(buildPlan('https://www.msccruisesusa.com/ships/msc-world-america', null).cruise.ship, 'MSC World America');
 });
