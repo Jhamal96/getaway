@@ -1,0 +1,7 @@
+<resources>
+    <string name="offline_title">Can’t reach Getaway</string>
+    <string name="offline_body">Check your connection, then try again.</string>
+    <string name="retry">Try again</string>
+    <string name="ok">OK</string>
+    <string name="cancel">Cancel</string>
+</resources>

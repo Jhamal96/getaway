@@ -1,0 +1,1 @@
+-keepclassmembers class org.ajdapp.getaway.MainActivity$Bridge { @android.webkit.JavascriptInterface <methods>; }

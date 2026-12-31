@@ -1,7 +1,60 @@
 plugins { id 'com.android.application' }
+
+// The signing key is never in this repository. Point GETAWAY_KEYSTORE at the folder that holds
+// getaway.jks and signing.properties; without it, release builds come out unsigned.
+def keyDir = System.getenv('GETAWAY_KEYSTORE')
+def signing = new Properties()
+if (keyDir) new File(keyDir, 'signing.properties').withInputStream { signing.load(it) }
+
 android {
- namespace 'org.ajdapp.getawaycrew'
- compileSdk 35
- defaultConfig { applicationId 'org.ajdapp.getawaycrew'; minSdk 26; targetSdk 35; versionCode 2; versionName '1.1.0' }
- compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    namespace 'org.ajdapp.getaway'
+    compileSdk 36
+
+    defaultConfig {
+        // A new id on purpose: the 2026 test app was signed with throwaway keys, so nothing can update it in place.
+        applicationId 'org.ajdapp.getaway'
+        minSdk 26
+        targetSdk 36
+        manifestPlaceholders = [cleartext: 'false']
+        // Raise both only when the files in android/ change. Everything else reaches phones over the air.
+        versionCode 1
+        versionName '1.0.0'
+    }
+
+    flavorDimensions 'channel'
+    productFlavors {
+        live {
+            dimension 'channel'
+            buildConfigField 'String', 'HOME', '"https://getaway.ajdapp.org/"'
+            resValue 'string', 'app_name', 'Getaway'
+        }
+        // Opens the private test site and installs beside the live app.
+        preview {
+            dimension 'channel'
+            applicationIdSuffix '.preview'
+            def home = System.getenv('GETAWAY_PREVIEW_URL') ?: 'https://claude-project-thread-ntuz5e.getaway-crew-2-dev.pages.dev/planner/'
+            buildConfigField 'String', 'HOME', "\"${home}\""
+            manifestPlaceholders.cleartext = home.startsWith('http://') ? 'true' : 'false'
+            resValue 'string', 'app_name', 'Getaway test'
+        }
+    }
+
+    signingConfigs {
+        if (keyDir) release {
+            storeFile new File(keyDir, 'getaway.jks')
+            storePassword signing.storePassword
+            keyAlias signing.keyAlias
+            keyPassword signing.storePassword
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (keyDir) signingConfig signingConfigs.release
+        }
+    }
+    buildFeatures { buildConfig true; resValues true }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }

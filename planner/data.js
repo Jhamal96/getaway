@@ -1,0 +1,45 @@
+// Nothing here is sample data. The planner starts with no trips and one person, the organizer.
+const HOST='alain',TONES=['teal','plum','sun','lilac','clay','ink'];
+const SEED=()=>({v:5,me:HOST,trip:null,people:{[HOST]:{name:'Alain',n:0}},trips:[]});
+const PEOPLE={}; // id: {name, tone, n}, refilled from the saved people
+const who=p=>PEOPLE[p]||{name:'Someone',tone:'ink',n:999};
+const folk=t=>Object.keys(t.people).sort((a,b)=>who(a).n-who(b).n||(a<b?-1:1));
+const clone=o=>JSON.parse(JSON.stringify(o));
+
+const PLACES={ // [longitude, latitude], only places the map picture covers
+  'Miami':[-80.17,25.77],'Fort Lauderdale':[-80.12,26.09],'Port Canaveral':[-80.62,28.41],'Orlando':[-81.38,28.54],'Tampa':[-82.45,27.95],'Key West':[-81.79,24.56],'Jacksonville':[-81.63,30.39],'St. Augustine':[-81.31,29.9],'West Palm Beach':[-80.05,26.72],'Destin':[-86.49,30.39],'Panama City Beach':[-85.8,30.18],'Pensacola':[-87.21,30.42],
+  'Atlanta':[-84.43,33.64],'Savannah':[-81.09,32.08],'Charleston':[-79.93,32.78],'Hilton Head':[-80.75,32.2],'Myrtle Beach':[-78.89,33.69],'Charlotte':[-80.84,35.23],'Asheville':[-82.55,35.6],'Raleigh':[-78.64,35.78],'Outer Banks':[-75.62,35.9],'Norfolk':[-76.29,36.85],'Virginia Beach':[-75.98,36.85],'Richmond':[-77.44,37.54],
+  'Gatlinburg':[-83.51,35.71],'Pigeon Forge':[-83.55,35.79],'Nashville':[-86.78,36.16],'Memphis':[-90.05,35.15],'Chattanooga':[-85.31,35.05],'Knoxville':[-83.92,35.96],'Louisville':[-85.76,38.25],'St. Louis':[-90.2,38.4],'Birmingham':[-86.8,33.52],'Mobile':[-88.04,30.69],'New Orleans':[-90.07,29.95],'Biloxi':[-88.89,30.4],
+  'Houston':[-95.37,29.76],'Galveston':[-94.8,29.3],'Dallas':[-96.8,32.78],'Austin':[-97.74,30.27],'San Antonio':[-98.49,29.42],
+  'Nassau':[-77.34,25.08],'Freeport':[-78.7,26.53],'Bimini':[-79.28,25.73],'Half Moon Cay':[-75.95,24.57],'Celebration Key':[-78.6,26.52],'CocoCay':[-77.94,25.82],'Great Stirrup Cay':[-77.91,25.83],'Ocean Cay':[-79.21,25.42],'Castaway Cay':[-77.53,26.08],'Lookout Cay':[-77.13,25.86],'Princess Cays':[-76.22,24.63],'Exuma':[-75.77,23.52],
+  'Amber Cove':[-70.73,19.83],'Puerto Plata':[-70.69,19.79],'Punta Cana':[-68.37,18.58],'La Romana':[-68.97,18.43],'Santo Domingo':[-69.93,18.47],'Labadee':[-72.24,19.78],'Grand Turk':[-71.14,21.43],'Turks and Caicos':[-72.27,21.79],'Providenciales':[-72.27,21.79],
+  'San Juan':[-66.11,18.46],'St. Thomas':[-64.93,18.34],'St. Croix':[-64.7,17.73],'Tortola':[-64.62,18.43],'St. Maarten':[-63.05,18.03],'St. Kitts':[-62.72,17.3],'Antigua':[-61.85,17.12],'Bermuda':[-64.78,32.3],
+  'Montego Bay':[-77.92,18.47],'Falmouth':[-77.65,18.49],'Ocho Rios':[-77.1,18.41],'Kingston':[-76.79,17.99],'Negril':[-78.35,18.27],'Grand Cayman':[-81.38,19.29],'George Town':[-81.38,19.29],'Havana':[-82.37,23.11],
+  'Cozumel':[-86.95,20.51],'Cancun':[-86.85,21.16],'Playa del Carmen':[-87.07,20.63],'Tulum':[-87.47,20.21],'Costa Maya':[-87.7,18.73],'Progreso':[-89.66,21.28],'Belize City':[-88.19,17.5]};
+const plain=s=>' '+String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\bsaint\b/g,'st').replace(/[^a-z0-9]+/g,' ').trim()+' ';
+const PLACE_KEYS=Object.keys(PLACES).sort((a,b)=>b.length-a.length).map(k=>[plain(k),k]);
+// "Nassau, Bahamas" and "Port of Miami" both find their place.
+const findPlace=s=>s?PLACE_KEYS.find(([p])=>plain(s).includes(p))?.[1]:undefined;
+const known=t=>{const all=t.days.map(d=>d.place).filter(Boolean);return(all.length?all:[t.place]).map(findPlace).filter((p,i,a)=>p&&p!==a[i-1])};
+const placesOf=t=>{const all=t.days.map(d=>d.place).filter(Boolean);return[...new Set((all.length?all:[t.place].filter(Boolean)).filter(p=>!/\bat sea\b/i.test(p)))]};
+
+const ROOMS=()=>[
+  {id:'in',name:'Interior',about:'No window',price:null},{id:'ov',name:'Ocean view',about:'A window',price:null},
+  {id:'ba',name:'Balcony',about:'Your own outdoor space',price:null},{id:'su',name:'Suite',about:'The largest rooms',price:null}];
+const COVERS=['coast','beach','sea','miami','nassau','palm','lake','cabin'];
+
+// Changes waiting for a yes before the live site is touched.
+const QUEUE=[
+ {id:'look',name:'The look from your video',about:'Sage background, white cards, green route dots, a light map and a trip calendar on every page.'},
+ {id:'pin',name:'A PIN for each traveler',about:'They type six digits at the top left and see the trip as themselves.'},
+ {id:'pinpage',name:'Your private PIN page',about:'Only you can open it. You set, change or turn off each PIN there.'},
+ {id:'fullpage',name:'Details from the full page',about:'Ports, times, fares and excursions from the real page, added after you review them.'},
+ {id:'links',name:'Several links for one booking',about:'Details from each link combine. If two disagree, you pick which is right.'},
+ {id:'own',name:'Your own trips and people',about:'Add, edit and delete trips, people, days and bookings.'},
+ {id:'layouts',name:'Three layouts',about:'Tab bar on phones, top bar on tablets, sidebar on desktop.'},
+ {id:'home',name:'Trip dashboard',about:'Countdown, your share, route, flights and what is still open.'},
+ {id:'import',name:'Paste a link, then review',about:'Details in the link are filled in. The live site will also read the page itself.'},
+ {id:'rooms',name:'Staterooms and roommates',about:'Everyone picks a room and sees the price change.'},
+ {id:'invite',name:'Invite page',about:'Friends see the whole cost before they say yes.'},
+ {id:'receipt',name:'Itemized receipt',about:'Airbnb, car, airfare, cruise and trip fee, line by line.'},
+ {id:'days',name:'Day by day with a map',about:'Ports, times and excursions you can add.'}];

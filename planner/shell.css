@@ -1,0 +1,5 @@
+.updateBar{position:fixed;z-index:30;left:50%;top:max(14px,env(safe-area-inset-top));translate:-50% 0;display:flex;align-items:center;gap:4px;width:max-content;max-width:calc(100vw - 24px);padding:6px 6px 6px 18px;border-radius:30px;background:var(--act);color:var(--onact);font-size:15px;box-shadow:0 14px 34px -12px rgb(5 25 24/.5);transition:translate .28s var(--out),opacity .2s}
+.updateBar button{min-height:44px;padding:0 14px;border-radius:22px;font-weight:600;white-space:nowrap}
+.updateBar .yesBtn{background:var(--sun);color:#111d17;padding:0 18px}.updateBar button:disabled{opacity:.6}
+@starting-style{.updateBar{translate:-50% -24px;opacity:0}}
+@media(prefers-reduced-motion:reduce){.updateBar{transition:none}}

@@ -1,0 +1,17 @@
+/* Same two columns as the sign-in page; colors and controls come from app.css. */
+html,body{height:auto;min-height:100%}body{display:block;overflow:auto}
+.get{display:grid;gap:24px;max-width:1600px;margin:auto;padding:max(24px,env(safe-area-inset-top)) max(20px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left))}
+.how{display:flex;flex-direction:column;gap:24px}
+.how header{display:flex;align-items:center;gap:16px}.how header img{width:64px;height:64px;background:none}
+#now{border-radius:var(--r);padding:20px;background:var(--card);box-shadow:var(--lift)}#now h2{font-size:22px;margin-bottom:12px}
+#now .btn{min-height:52px;border-radius:26px;margin-top:18px}
+ol{display:grid;gap:12px;counter-reset:n}ol li{position:relative;padding-left:40px;min-height:26px;counter-increment:n}
+ol li::before{content:counter(n);position:absolute;left:0;top:0;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:var(--go);color:#fff;font-size:14px;font-weight:620}
+ol li:not(:last-child)::after{content:"";position:absolute;left:12px;top:26px;bottom:-12px;width:2px;background:var(--track)}
+.small{font-size:14px;color:var(--mut);margin-top:14px}
+details{border-top:1px solid var(--track)}details:last-child{border-bottom:1px solid var(--track)}#rest h2{margin-bottom:12px}
+summary{display:flex;align-items:center;justify-content:space-between;min-height:52px;font-weight:600;cursor:pointer;list-style:none}summary::-webkit-details-marker{display:none}
+summary::after{content:"";width:8px;height:8px;margin-right:6px;border:solid currentColor;border-width:0 2px 2px 0;rotate:45deg;transition:rotate .16s var(--out)}[open]>summary::after{rotate:225deg}
+details>div{padding:4px 0 20px}details .btn{margin-top:16px}
+figure{display:none;border-radius:28px;overflow:hidden}
+@media(min-width:861px){.get{grid-template-columns:minmax(340px,400px) minmax(0,1fr);gap:32px;padding:32px;min-height:100dvh}figure{display:block;position:sticky;top:32px;height:calc(100dvh - 64px)}.how>.btn{margin-top:auto}}
