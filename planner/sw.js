@@ -1,10 +1,10 @@
 // Written by release/stamp.mjs. Keeps one full release of the site on the device and swaps to the next one only when all of it has arrived.
-const VERSION = 'ac79d2065eaabcef', FILES = {
- "./": "c26cc39f59651f4c",
- "app.css": "8cfe74589c5fd450",
- "app.js": "d2846e1bb8c166e1",
+const VERSION = 'f0e8b90de2eb40bc', FILES = {
+ "./": "13b7d9683f495492",
+ "app.css": "2c7906b4fe43367d",
+ "app.js": "52335d1d26d21581",
  "calc.js": "640a142e5331a18e",
- "data.js": "136c0855532139b7",
+ "data.js": "ca3e595d0aa4440d",
  "icons.js": "7855945679740e47",
  "icons/icon-180.png": "d14fcc25f390889c",
  "icons/icon-192.png": "b57413ab6ae593c8",
@@ -34,7 +34,7 @@ const VERSION = 'ac79d2065eaabcef', FILES = {
  "pins.js": "4194def1fc59985f",
  "shell.css": "979929bbf91f419f",
  "shell.js": "1660794a96294b7b",
- "site.js": "e28100bb7aa237cf",
+ "site.js": "1cafcfe7851ad718",
  "store.js": "a375b5765860b23a"
 }, STORE = 'getaway-files', EXTRA = 'getaway-extra';
 const scope = new URL(self.registration.scope);

@@ -1,4 +1,4 @@
--- Plus ones, cruise guest numbers, payments people report, and offers the organizer shares.
+-- Plus ones, cruise guest numbers, payments people report, and offers the organizer shares, with the daily offers list.
 -- Everything is kept inside the trip, as before. Run the whole file once. It changes no saved trip.
 begin;
 
@@ -127,6 +127,18 @@ begin
 end $$;
 revoke all on function public.getaway_pin_save(text, text, text, jsonb, jsonb) from public, anon, authenticated;
 grant execute on function public.getaway_pin_save(text, text, text, jsonb, jsonb) to anon, authenticated;
+
+-- The list of current offers, refreshed every day. One row, the same for every trip, nothing private. Pages can only read it.
+create table if not exists public.getaway_offers (
+  only_row boolean primary key default true check (only_row),
+  feed jsonb not null check (jsonb_typeof(feed -> 'list') = 'array' and feed ->> 'on' ~ '^\d{4}-\d{2}-\d{2}$'),
+  updated_at timestamptz not null default now()
+);
+alter table public.getaway_offers enable row level security;
+drop policy if exists "Anyone can read the offers" on public.getaway_offers;
+create policy "Anyone can read the offers" on public.getaway_offers for select to anon, authenticated using (true);
+revoke all on public.getaway_offers from public, anon, authenticated;
+grant select on public.getaway_offers to anon, authenticated;
 
 notify pgrst, 'reload schema';
 commit;

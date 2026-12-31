@@ -95,6 +95,8 @@ const db={
     delete:write(async()=>{if(pass||!rows.has(id))return{};const r=await sb.from('getaway_trips').delete().eq('id',rows.get(id).id);if(!r.error)rows.delete(id);return r})}},
   collection(c){return{onSnapshot(f){
     if(c==='trips'){listeners.push(f);poll();setInterval(()=>document.hidden||poll(),20000);document.addEventListener('visibilitychange',()=>document.hidden||poll())}
+    // The offers list is the same for everyone and holds nothing private.
+    if(c==='offers'){const get=async()=>{const{data}=await sb.from('getaway_offers').select('feed').limit(1);if(data?.[0])f({metadata:{fromCache:false},docs:[{id:'feed',data:()=>data[0].feed}]})};get().catch(()=>{});setInterval(()=>document.hidden||get().catch(()=>{}),36e5)}
     if(c==='people')setTimeout(()=>f({metadata:{fromCache:false},docs:[]}))}}}};
 window.claude={use:async n=>{if(n!=='db')return null;await inside;return db}};
 window.readPage=async url=>{

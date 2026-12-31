@@ -68,6 +68,7 @@ function todos(t){
   if(!t.start)o.unshift(['editTrip','','Add the trip dates']);
   if(!t.items.length)o.push(['add','','Add the first booking']);
   if(Object.keys(t.people).length<2)o.push(['go','crew','Add who is coming']);
+  else if(t.items.length&&!Object.values(t.pay||{}).some(Boolean))o.push(['payWays','','Add how people pay you']);
   for(const p of folk(t))if(t.people[p].status==='asked')o.push(['person',p,who(p).name+' has not answered']);
   return o;
 }
@@ -100,7 +101,7 @@ home(t){
   <section class="tile cal">${calendar(t)}</section>
   <section class="tile count">${n==null?'<strong class="big none">No dates yet</strong><p>Add them to start the countdown.</p>':n>0?`<strong class="big">${n}</strong><p>${n===1?'day':'days'} to go</p>`:n>-Math.max(1,daysBetween(t.start,t.end))?'<strong class="big">Now</strong><p>The trip is on</p>':'<strong class="big">Done</strong><p>Hope it was a good one</p>'}
     ${real.length?`<div class="ticks" aria-hidden="true">${real.map(i=>`<i class="${i.confirmed?'on':''}"></i>`).join('')}</div><small>${ok} of ${real.length} prices confirmed</small>`:''}</section>
-  <section class="tile mine"><h2>Your share</h2><strong class="big num" data-n="${tot}">${money(tot)}</strong>${ls.some(l=>l.est&&l.amount)?'<span class="est">Includes estimates</span>':''}${gaps(ls)?`<p class="hint">${plural(gaps(ls),'price')} still to come</p>`:''}${tot?stack(ls)+key(ls):'<p class="hint gap">Add bookings with prices to see your part here.</p>'}${btn('go','share','See the receipt','ink')}</section>
+  <section class="tile mine"><h2>Your share</h2><strong class="big num" data-n="${tot}">${money(tot)}</strong>${ls.some(l=>l.est&&l.amount)?'<span class="est">Includes estimates</span>':''}${gaps(ls)?`<p class="hint">${plural(gaps(ls),'price')} still to come</p>`:''}${tot?stack(ls)+key(ls):'<p class="hint gap">Add bookings with prices to see your part here.</p>'}${!boss()&&hasWays(t)&&tot>(me()?.paid||0)?'<div class="foot2 payRow">'+btn('payNow','','Pay '+esc(who(t.owner).name),'ink','wallet')+btn('go','share','See the receipt','soft')+'</div>':btn('go','share','See the receipt','ink')}</section>
   <section class="tile route">${mapHTML(t)}<div class="routeBar glass">${placesOf(t).length?`<b>${plural(placesOf(t).length,'stop')}</b><span>${esc(placesOf(t).join(', '))}</span>`:'<b class="grow">No places yet</b>'}<button class="round" data-a="go" data-v="days" aria-label="Open day by day">${ic('arrow-right')}</button></div></section>
   <section class="tile fly${fl.length?'':' none'}"><h2>${ic('plane')}Flights</h2>${fl.length?fl.map(f=>`<button class="plain wide" data-a="item" data-v="${f.id}"><span class="leg"><small>${[wd(f.start),esc(f.startTime)].filter(Boolean).join(', ')}</small><b>${esc(f.from)}</b>${ic('arrow-right')}<b>${esc(f.to)}</b></span>${f.end&&f.end!==f.start?`<span class="leg"><small>${[wd(f.end),esc(f.endTime)].filter(Boolean).join(', ')}</small><b>${esc(f.to)}</b>${ic('arrow-right')}<b>${esc(f.from)}</b></span>`:''}</button>`).join(''):`<p>No flights added.</p>${boss()?btn('add','flight','Add a flight','soft mt'):''}`}</section>
   <section class="tile todo${rest.length?'':' none'}"><h2>Still open</h2>${rest.length?`<ul>${rest.slice(0,5).map(([a,v,l])=>`<li><button data-a="${a}" data-v="${esc(v)}"><i></i><span>${esc(l)}</span>${ic('chevron-right')}</button></li>`).join('')}</ul>${rest.length>5?`<small>and ${rest.length-5} more</small>`:''}`:`<p>Nothing ${first?'else ':''}is waiting on you.</p>`}</section>
@@ -206,7 +207,7 @@ function aboutBlock(t,id=S.me){
   return`<section class="${on?'block':''} aboutMe">${on?`<h2>${max||gs.length?'You and your guests':'Your details'}</h2>`:''}<dl class="spec">${rows.map(([a,b])=>`<div><dt>${esc(a)}</dt><dd>${esc(b)}</dd></div>`).join('')}</dl>${btn('about',id,q.vifp!=null||gs.length?'Change details':max?(c?'Add number and guests':'Add guests'):'Add the number',on?'card2':'soft','user-plus')}</section>`}
 const takeGuests=()=>G.guests.forEach((g,i)=>{if(!$('#gn_'+i))return;g.name=val('gn_'+i).slice(0,40);if($('#gv_'+i))g.vifp=val('gv_'+i);g.baby=$(`[name=baby][value="${i}"]`).checked});
 const payUrl=(t,k,cents)=>WAYS[k][3]?.(t.pay[k],(cents/100).toFixed(2),t.name);
-let payHow='';
+let payHow='';const hasWays=t=>Object.keys(WAYS).some(k=>t.pay?.[k]);
 function payPanel(t,due){
   const w=Object.keys(WAYS).filter(k=>t.pay?.[k]);
   if(boss())return`<section class="panel"><h2>How people pay you</h2><p>${w.length?esc(andList(w.map(k=>WAYS[k][0])))+(w.length>1?' are':' is')+' on everyone’s Costs page.':'Add your Venmo, Cash App, PayPal or Zelle, and everyone gets a button that pays you.'}</p>${btn('payWays','',w.length?'Change':'Add ways to pay','soft mt','wallet')}</section>`;
@@ -215,12 +216,19 @@ function payPanel(t,due){
   ${mine.length?`<ul class="linkList">${mine.map(x=>`<li><span class="grow"><b>${esc((money(x.amount)+' '+howPaid(x.how)).trim())}</b><small>${fd(x.at)}. ${x.done==='got'?host+' received it':x.done==='no'?host+' did not receive it':'Waiting for '+host+' to confirm'}</small></span>${x.done?'':btn('unsend',x.id,'Undo','textish')}</li>`).join('')}</ul>`:''}</section>`}
 // Offers: the organizer sees what was found and turns on the ones the group should see.
 const live_=o=>!o.until||o.until>=today();
-function offerRow(o,on,own){return`<li><div class="row"><b class="grow">${esc(o.name)}</b>${boss()?`<button class="switch" role="switch" aria-checked="${on}" aria-label="Show ${esc(o.name)} to the group" data-a="offerOn" data-v="${esc(o.id)}"><i></i></button>`:''}</div><p>${esc(o.gives)}</p>${o.code?`<button class="code" data-a="copyCode" data-v="${esc(o.code)}">${ic('copy')}<span>${esc(o.code)}</span></button>`:''}<small>${esc([o.until&&'Ends '+fd(o.until)+'.',o.terms].filter(Boolean).join(' '))}</small>${/^https:\/\//.test(o.url||'')?`<a href="${esc(o.url)}" target="_blank" rel="noopener noreferrer">${o.from?'Found at '+esc(o.from):'Open the offer'}${ic('external-link')}</a>`:''}${own&&boss()?btn('offerEdit',o.id,'Edit','textish'):''}</li>`}
+// The list is checked every day. The newest one wins, so a changed offer updates itself and one that ended goes away, also where it was already turned on.
+let FEED=FOUND;const ourOffer=o=>o.found||FOUND.list.some(f=>f.id===o.id);
+const offerNow=o=>FEED.list.find(f=>f.id===o.id)||(ourOffer(o)?null:o);
+function takeFeed(v){
+  if(!v||!isoDate(v.on)||v.on<FOUND.on||!Array.isArray(v.list))return;
+  FEED={on:v.on,list:v.list.filter(o=>o&&okId(o.id)&&['line','name','gives'].every(k=>typeof o[k]==='string')&&['terms','until','sails','needs','code','from','url'].every(k=>o[k]==null||typeof o[k]==='string')&&(!o.until||isoDate(o.until))&&(!o.sails||isoDate(o.sails)))};
+  if(T()&&screen==='plan'){paint()}}
+function offerRow(o,on,own){return`<li><div class="row"><b class="grow">${esc(o.name)}</b>${boss()?`<button class="switch" role="switch" aria-checked="${on}" aria-label="Show ${esc(o.name)} to the group" data-a="offerOn" data-v="${esc(o.id)}"><i></i></button>`:''}</div><p>${esc(o.gives)}</p>${o.needs?`<p class="needs">${ic('key-round')}<span>${esc(o.needs)}</span></p>`:''}${o.code?`<button class="code" data-a="copyCode" data-v="${esc(o.code)}">${ic('copy')}<span>${esc(o.code)}</span></button>`:''}<small>${esc([o.until&&'Ends '+fd(o.until,daysBetween(today(),o.until)>90?{month:'long',day:'numeric',year:'numeric'}:undefined)+'.',o.terms].filter(Boolean).join(' '))}</small>${/^https:\/\//.test(o.url||'')?`<a href="${esc(o.url)}" target="_blank" rel="noopener noreferrer">${o.from?'Found at '+esc(o.from):'Open the offer'}${ic('external-link')}</a>`:''}${own&&boss()?btn('offerEdit',o.id,'Edit','textish'):''}</li>`}
 function offers(t){
-  const c=sails(t),mine=(t.offers||[]).filter(live_);
+  const c=sails(t),mine=(t.offers||[]).map(o=>{const n=offerNow(o);return n&&n!==o?{...n,on:o.on}:n}).filter(o=>o&&live_(o));
   if(!boss()){const a=mine.filter(o=>o.on!==false);return a.length?`<section class="menu offers"><h2>Offers from ${esc(who(t.owner).name)}</h2><p>Ask before you book, because an offer may not cover this sailing.</p><ul>${a.map(o=>offerRow(o,true)).join('')}</ul></section>`:''}
-  const found=c?FOUND.list.filter(o=>plain(c.provider).includes(plain(o.line))&&live_(o)&&(!o.sails||!c.start||c.start<=o.sails)):[],has=id=>mine.some(o=>o.id===id),own=mine.filter(o=>!FOUND.list.some(f=>f.id===o.id));
-  return`<section class="menu offers"><h2>Offers for the group</h2><p>${found.length?'Turn on the ones everyone should see. Checked '+fd(FOUND.on,{month:'long',day:'numeric',year:'numeric'})+'. None is confirmed for your sailing, so ask before you book.':'Add a coupon or deal, then turn it on for everyone to see.'}</p><ul>${own.map(o=>offerRow(o,o.on!==false,true)).join('')}${found.map(o=>offerRow(o,has(o.id))).join('')}</ul>${btn('offerEdit','','Add your own','soft','plus')}</section>`}
+  const found=c?FEED.list.filter(o=>plain(c.provider).includes(plain(o.line))&&live_(o)&&(!o.sails||!c.start||c.start<=o.sails)):[],has=id=>mine.some(o=>o.id===id),own=mine.filter(o=>!ourOffer(o)&&!FEED.list.some(f=>f.id===o.id));
+  return`<section class="menu offers"><h2>Offers for the group</h2><p>${found.length?'Turn on the ones everyone should see. This list checks itself every day, last on '+fd(FEED.on,{month:'long',day:'numeric',year:'numeric'})+'. None is confirmed for your sailing, so ask before you book.':'Add a coupon or deal, then turn it on for everyone to see.'}</p><ul>${own.map(o=>offerRow(o,o.on!==false,true)).join('')}${found.map(o=>offerRow(o,has(o.id))).join('')}</ul>${btn('offerEdit','','Add your own','soft','plus')}</section>`}
 
 const SH={
 item({id}){
@@ -247,7 +255,7 @@ page({id}){
   <div class="foot2 stickFoot">${btn('usePage',id,'Add to trip','ink','check')}${btn('item',id,'Back','soft')}</div>`},
 about({id}){
   const t=T(),q=t?.people[id];if(!q)return'';if(G?.id!==id)G={id,guests:clone(guestsOf(t,id))};const self=id===S.me,max=mayBring(t,id),num=numberName(t),n=G.guests.length;
-  return head(self?'You and your guests':who(id).name+' and guests')+`${sails(t)?`<div class="fields one">${fld('vifp',num[0].toUpperCase()+num.slice(1),q.vifp||'')}</div><p class="hint">${/carnival/i.test(num)?'This is the VIFP Club number on a Carnival account or Sail &amp; Sign card. ':''}Leave it empty if there is none. Only ${self?(boss()?'you':'you and '+esc(who(t.owner).name)):esc(who(id).name)+' and you'} can see it.</p>`:''}
+  return head(self?'You and your guests':who(id).name+' and guests')+`${sails(t)?`<div class="fields one">${fld('vifp',num[0].toUpperCase()+num.slice(1),q.vifp||'')}</div><p class="hint">${/carnival/i.test(num)?'It is in the profile of a Carnival account and on booking papers. Many people know it as the VIFP number. ':''}Leave it empty if there is none. Only ${self?(boss()?'you':'you and '+esc(who(t.owner).name)):esc(who(id).name)+' and you'} can see it.</p>`:''}
   <h3>Guests</h3>${G.guests.map((g,i)=>`<fieldset class="guest"><legend class="sr">Guest ${i+1}</legend><div class="fields">${fld('gn_'+i,'Guest '+(i+1)+' name',g.name||'')}${sails(t)?fld('gv_'+i,'Guest number, if any',g.vifp||''):''}</div><div class="row"><label class="chip"><input type="checkbox" name="baby" value="${i}" ${g.baby?'checked':''}>Under 2 years old</label>${btn('dropGuest',i,'Remove','textish')}</div></fieldset>`).join('')}
   ${n?'':`<p>${max?'Nobody added yet.':esc(self?who(t.owner).name:'You')+(self?' has not opened this trip to guests. Ask if you want to bring someone.':' can allow guests from this person’s page.')}</p>`}${n<max?btn('addGuest','',n?'Add another guest':'Add a guest','soft mt','user-plus'):''}${max?`<p class="hint">${self&&!boss()?'You can bring':'Up to'} ${plural(max,'guest')}. Their costs are added to ${self?'your':'this person’s'} total.</p>`:''}
   <p class="err" id="err" role="alert"></p><div class="foot2">${btn('saveAbout',id,'Save','ink','check')}</div>`},
@@ -343,6 +351,7 @@ try{Q=JSON.parse(localStorage.getItem(KEY+'-q'))||{}}catch{}
 const putQ=(id,v)=>{if(v)Q[id]=v;else delete Q[id];try{localStorage.setItem(KEY+'-q',JSON.stringify(Q))}catch{}const d=qdb?.doc('queue/'+id);(v?d?.set(v):d?.delete())?.catch?.(()=>toast('That answer did not save. Try again.'));bar()};
 (async()=>{try{const db=await window.claude?.use?.('db');if(!db)return;db.collection('queue').onSnapshot(s=>{qdb=db;const o={};s.docs.forEach(d=>o[d.id]=d.data());if(!s.metadata?.fromCache)Q=o;bar();if(sheet?.k==='queue'&&!$('#sheet').contains(document.activeElement))paintSheet()},()=>{})}catch{}})();
 
+(async()=>{try{const db=await window.claude?.use?.('db');db?.collection('offers').onSnapshot(s=>{if(!s.metadata?.fromCache)takeFeed(s.docs.find(d=>d.id==='feed')?.data())},()=>{})}catch{}})();
 (async()=>{try{const db=await window.claude?.use?.('db');db?.collection('readings').onSnapshot(s=>{if(s.metadata?.fromCache)return;const o={};s.docs.forEach(d=>{const r=d.data();if(typeof r.url==='string'&&/^https:/.test(r.url)&&['rooms','days','exc'].every(k=>Array.isArray(r[k]))&&r.days.every(x=>isoDate(x.date))&&r.rooms.every(x=>/^\w+$/.test(x.id)))o[readKey(r.url)]=r});R=o;if(T()){paint();if(sheet&&sheet.k!=='page')paintSheet()}},()=>{})}catch{}})();
 
 const NAV=[['home','house','Trip'],['plan','list-checks','Plan'],['days','calendar-days','Days'],['crew','users','Crew'],['share','receipt-text','Costs']];
@@ -503,6 +512,7 @@ const A={
     if(q.guests.length&&!had)leave(t,p);G=null;close();save();paint();toast('Details saved')},
   plusAll(n){T().plus=+n;both()},
   noFee(){const t=T(),was=t.fee;t.fee=0;save();paint();toast('Trip fee of '+money(was)+' removed')},
+  payNow(){A.go('share');requestAnimationFrame(()=>$('.payMe')?.scrollIntoView({block:'center'}))},
   payWays(){open('payWays')},
   savePayWays(){const w={};for(const k in WAYS){const v=WAYS[k][2](val('pw_'+k)).trim();if(!v)continue;if(k!=='zelle'&&!/^[\w.-]{1,40}$/.test(v))return err('Check the '+WAYS[k][0]+' name. It has only letters, digits, dots and dashes.');w[k]=v.slice(0,80)}T().pay=w;close();save();paint();toast('Saved')},
   async copyZelle(){payHow='zelle';try{await navigator.clipboard.writeText(T().pay.zelle);toast('Copied. Paste it into Zelle')}catch{toast('Copy it from the button')}},
@@ -510,7 +520,7 @@ const A={
   unsend(id){const q=me();q.sent=q.sent.filter(x=>x.id!==id||x.done);save();paint()},
   got(v){const[p,id]=v.split('|'),q=T().people[p],x=q.sent.find(x=>x.id===id);if(!x||x.done)return;x.done='got';q.paid+=x.amount;both(true);toast('Payment saved')},
   notGot(v){const[p,id]=v.split('|'),x=T().people[p].sent.find(x=>x.id===id);if(x&&!x.done)x.done='no';both(true)},
-  offerOn(id){const t=T(),a=t.offers||=[],o=a.find(x=>x.id===id),f=FOUND.list.find(x=>x.id===id);if(f)t.offers=o?a.filter(x=>x!==o):[...a,clone(f)];else if(o)o.on=o.on===false;save();paint();toast((f?!o:o.on)?'Everyone on the trip can see it':'Only you can see it')},
+  offerOn(id){const t=T(),a=t.offers||=[],o=a.find(x=>x.id===id),f=FEED.list.find(x=>x.id===id);if(f)t.offers=o?a.filter(x=>x!==o):[...a,{...clone(f),found:true}];else if(o)o.on=o.on===false;save();paint();toast((f?!o:o.on)?'Everyone on the trip can see it':'Only you can see it')},
   offerEdit(id){open('offer',{id})},
   saveOffer(id){const t=T(),u=val('oUrl'),o={name:val('oName').slice(0,80),code:val('oCode').slice(0,40),gives:val('oGives').slice(0,300),until:val('oUntil'),url:u};if(!o.name)return err('Give the offer a name.');if(u&&!/^https:\/\/\S+$/.test(u))return err('The link should start with https://');const old=(t.offers||=[]).find(x=>x.id===id);if(old)Object.assign(old,o);else t.offers.push({id:uid(),...o,on:false});close();save();paint();toast(old?'Offer saved':'Offer added. Turn it on to show everyone')},
   dropOffer(id){const t=T();t.offers=t.offers.filter(x=>x.id!==id);close();save();paint()},
