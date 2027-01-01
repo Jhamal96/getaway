@@ -59,6 +59,21 @@ function linesFor(t,me){
   if(t.fee)out.push({id:'fee',kind:'fee',name:'Trip fee',detail:n>1?n+' at '+money(t.fee)+' each':t.feeFor||'Shared costs',amount:t.fee*n,est:false});
   return out;
 }
+// A deposit is the first part of what a person already owes, never an extra amount.
+// Cruise and per person bookings: an amount for each guest, or the deposit the cruise line asks for the room they picked. Shared bookings: split like the price.
+const hasDep=it=>it.depRoom?it.rooms?.some(r=>r.dep>0):it.dep>0;
+function depositOf(t,p,it){
+  if(!hasDep(it)||!joins(t,p,it))return 0;
+  const n=party(t,p),ids=sharers(t,it,p),own=new Set(['','r','t','tips','ins'].map(x=>it.id+x)),ls=linesFor(t,p).filter(l=>own.has(l.id));let a;
+  if(it.depRoom){const c=pick(t,p,it.id)||{},d=it.rooms.find(r=>r.id===c.room)?.dep;if(!d)return 0;a=c.mate==='solo'&&n===1?d:Math.ceil(d/2)*n}
+  else a=it.kind==='cruise'||it.price?.basis==='per_person'?it.dep*n:splitCents(it.dep,ids,p,q=>party(t,q));
+  return gaps(ls)?a:Math.min(a,sum(ls))}
+// What is still open on each deposit. Money received covers the earliest one first.
+function depositsFor(t,p){
+  let paid=t.people[p]?.paid||0;
+  return t.items.map(it=>({id:it.id,name:it.name,due:it.depDue||'',amount:depositOf(t,p,it)})).filter(d=>d.amount>0).sort((a,b)=>(a.due||'9')<(b.due||'9')?-1:1)
+    .map(d=>{const got=Math.max(0,Math.min(d.amount,paid));paid-=got;return{...d,left:d.amount-got}})}
+const depositLeft=(t,p)=>depositsFor(t,p).reduce((a,d)=>a+d.left,0);
 const sum=ls=>ls.reduce((a,l)=>a+(l.amount||0),0);
 const tipsHow=(it,room,k)=>{const r=tipRate(it,isSuite(room));return r==null||daysBetween(it.start,it.end)<1?(k>1?'For '+k+' guests':'Your choice'):money(r)+' a day for '+nights(it)+(nights(it)===1?' day':' days')+(k>1?', '+k+' guests':'')};
 // A trip fee equal to a cruise fare is almost always that fare typed in a second time.

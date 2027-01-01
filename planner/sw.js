@@ -1,9 +1,9 @@
 // Written by release/stamp.mjs. Keeps one full release of the site on the device and swaps to the next one only when all of it has arrived.
-const VERSION = '492a89c3d9104375', FILES = {
- "./": "8b6d4b157dcee8fe",
- "app.css": "1090354bb4753398",
- "app.js": "5ccb5951175c62bd",
- "calc.js": "56784795c9b6dea8",
+const VERSION = 'bcf6956f0f4551c2', FILES = {
+ "./": "4ffd86b775b21b1a",
+ "app.css": "2bdb66c823568ae7",
+ "app.js": "8b49498df82bfb81",
+ "calc.js": "f71d09bd0a5f76c0",
  "data.js": "ca3e595d0aa4440d",
  "icons.js": "7855945679740e47",
  "icons/icon-180.png": "d14fcc25f390889c",
